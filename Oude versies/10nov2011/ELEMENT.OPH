@@ -1,5 +1,0 @@
-STRUCT element
-	x%
-	y%
-	sprite%
-ENDS

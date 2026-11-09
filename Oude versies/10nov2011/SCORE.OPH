@@ -1,7 +1,0 @@
-STRUCT score
-	time
-	numstops%
-	numcorrect%
-	
-	totaldelay%
-ENDS
