@@ -1,0 +1,5 @@
+STRUCT s_console
+	curmsg$(255)
+	interpreter$(255)	// Functie om verdere info
+										// te verwerken
+ENDS

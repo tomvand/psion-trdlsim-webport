@@ -1,0 +1,109 @@
+PROC createstock:(name$,length,weight,maxspeed%,power,maxte)
+	LOCAL <stock*>addr@
+	addr@=ALLOC(SIZEOF(stock))
+	
+	addr@->name$=name$
+	addr@->length=length
+	addr@->weight=weight
+	addr@->power=power
+	addr@->maxte=maxte
+	addr@->maxspeed%=maxspeed%
+	
+	stocklist@=addptrlist:(stocklist@,addr@)
+	
+	RETURN addr@
+ENDP
+
+PROC getstockbyname:(name$)
+	LOCAL <stock*>s@
+	LOCAL i%,num%
+	
+	i%=0
+	num%=PEEKW(stocklist@)
+	WHILE i%<num%
+		s@=PEEKL(stocklist@+2+4*i%)
+		IF s@->name$=name$
+			RETURN s@
+		ENDIF
+		i%+=1
+	ENDWH
+	
+	RETURN NULL
+ENDP
+
+PROC createconsist:
+	LOCAL <consist*>addr@
+	addr@=ALLOC(SIZEOF(consist))
+	
+	addr@->numlist@=createlist:
+	addr@->stocklist@=createlist:
+	addr@->length=0
+	addr@->weight=0
+	addr@->power=0
+	addr@->maxte=0
+	addr@->maxspeed%=999
+	
+	RETURN addr@
+ENDP
+
+PROC addstocktoconsist:(<consist*>c@,<stock*>s@,num%)
+	c@->numlist@=addptrlist:(c@->numlist@,num%)
+	c@->stocklist@=addptrlist:(c@->stocklist@,s@)
+	
+	c@->length=c@->length+num%*s@->length
+	c@->weight=c@->weight+num%*s@->weight
+	c@->power=c@->power+num%*s@->power
+	c@->maxte=c@->maxte+num%*s@->maxte
+	
+	IF s@->maxspeed% < c@->maxspeed%
+		c@->maxspeed%=s@->maxspeed%
+	ENDIF
+ENDP
+
+PROC loadstock:
+	LOCAL fttb%, ret%
+	LOCAL txt$(255),tmp$(255)
+	LOCAL name$(255),length,weight,maxspeed%,power,maxte
+	
+	// Open stock.ttb
+	ret%=IOOPEN(fttb%,ttDir$+"\stock.ttb",$0020 OR $0400)
+	IF ret%<0
+		gIPRINT "stock.ttb not found"
+		RETURN
+	ENDIF
+	
+	// Read entries
+	WHILE 1
+		ret%=IOREAD(fttb%,ADDR(txt$)+1,255)
+		IF ret%=-36
+			BREAK
+		ELSEIF ret%<0
+			gIPRINT "Kan stock.ttb niet verder lezen! ("+NUM$(ret%,4)+")"
+			BREAK
+		ENDIF
+		POKEB ADDR(txt$), ret%
+		WHILE LEFT$(txt$,1)=" " OR LEFT$(txt$,1)=CHR$(9)
+			txt$=RIGHT$(txt$,LEN(txt$)-1)
+		ENDWH
+		WHILE RIGHT$(txt$,1)=" " OR RIGHT$(txt$,1)=CHR$(9)
+			txt$=LEFT$(txt$,LEN(txt$)-1)
+		ENDWH
+		// Parse entry
+		// Name,length,weight,maxspeed,power,maxte
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		name$=tmp$
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		length=VAL(tmp$)
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		weight=VAL(tmp$)
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		maxspeed%=INT(VAL(tmp$))
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		power=VAL(tmp$)
+		getnextargument:(ADDR(txt$),ADDR(tmp$))
+		maxte=VAL(tmp$)
+		
+		// Create stock
+		createstock:(name$,length,weight,maxspeed%,power,maxte)
+	ENDWH
+ENDP

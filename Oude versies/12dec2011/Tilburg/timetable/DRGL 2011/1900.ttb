@@ -1,0 +1,76 @@
+;Dienstregeling voor treinserie 1900
+
+;Richting Eindhoven
+TIMETABLE 1900-Ehv
+-03,-,Gz
+00,-,Tbr
+01,-,Tbu
+04,A,Tb,1,,1 2 3
+06,D
+11,-,Ot
+16,-,Btl
+-,TO,Ehv
+END
+
+TIMETABLE 1900-Ehv-Tb+1
+-03,-,Gz
+00,-,Tbr
+01,-,Tbu
+05,A,Tb,1,,1 2 3
+07,D
+11,-,Ot
+16,-,Btl
+-,TO,Ehv
+END
+
+TIMETABLE 1900-Ehv-Tb+2
+-03,-,Gz
+00,-,Tbr
+01,-,Tbu
+06,A,Tb,1,,1 2 3
+08,D
+11,-,Ot
+16,-,Btl
+-,TO,Ehv
+END
+
+;Richting Breda
+TIMETABLE 1900-Bd
+14,-,Btl
+19,-,Ot
+24,A,Tb,2,,1 2 3
+25,D
+27,-,Tbu
+29,-,Tbr
+32,-,Gz
+END
+
+TIMETABLE 1900-Bd-Tb+1
+14,-,Btl
+19,-,Ot
+25,A,Tb,2,,1 2 3
+26,D
+28,-,Tbu
+30,-,Tbr
+33,-,Gz
+END
+
+TIMETABLE 1900-Bd-Tb+2
+14,-,Btl
+19,-,Ot
+26,A,Tb,2,,1 2 3
+27,D
+29,-,Tbu
+31,-,Tbr
+34,-,Gz
+END
+
+TIMETABLE 1900-Bd-Tb3
+14,-,Btl
+19,-,Ot
+24,A,Tb,3,,1 2 3
+25,D
+27,-,Tbu
+29,-,Tbr
+32,-,Gz
+END

@@ -1,0 +1,24 @@
+// Test voor trainmanager 2
+DEBUG Trein uit 1900-serie
+EVEN
+	DEBUG Even
+	SERIES 2,15,0
+	TTADD 23,A,Tb,2
+	TTADD 25,D
+	TTADD -,-,Gz,2
+	TTADD -,TO,Bd
+	TRAIN 1940
+		DAYOFWK 12345
+		TTREPL 0,24,+,Tb,2
+		TTREM 1
+	END
+END
+ODD
+	DEBUG Odd
+	SERIES 2,15,15
+	TTADD -,-,Gz,3
+	TTADD 04,A,Tb,1
+	TTADD 06,D
+	TTADD -,TO,Ehv
+END
+FINISH

@@ -1,0 +1,331 @@
+;Treinserie 5200
+;Dit bestand is wat anders uitgevoerd ivm keringen en veel
+;afwijkingen in de dienstregeling
+;Ook LM-treinen 75213 en 75217 staan in dit bestand
+
+TIMETABLE 5200
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5213
+
+TIMETABLE 75213-Ma
+28,-,Btl
+32,-,Ot
+37,-,Tb
+42,A,Tbu,3,,1 2 3
+-,CHG,5213,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 75213-DiDo
+28,A,Btl,6
+34,D
+39,-,Ot
+43,-,Tb
+48,A,Tbu,3,,1 2 3
+-,CHG,5213,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 75213-Wo
+28,A,Btl,6
+31,D
+36,-,Ot
+41,-,Tb
+45,A,Tbu,3,,1 2 3
+-,CHG,5213,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 75213-Vr
+28,-,Btl
+35,-,Ot
+42,-,Tb
+46,A,Tbu,3,,1 2 3
+-,CHG,5213,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5216
+TIMETABLE 5216-DoVr
+22,S,Btl,7,,2 3 6 7
+29,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;75217
+TIMETABLE 75217
+25,-,Btl
+29,-,Ot
+34,-,Tb
+39,A,Tbu,3,,1 2 3
+-,CHG,5217,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5224
+TIMETABLE 5224-Vr
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,2,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5226
+TIMETABLE 5226-Vr
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,6,,2 3 6 7
+-,TO,Ehv
+END
+
+;5230
+TIMETABLE 5230-Wo
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,2,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5232
+TIMETABLE 5232-Di
+21,S,Btl,6,,2 3 6 7
+28,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 5232-Vr
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,6,,2 3 6 7
+-,TO,Ehv
+END
+
+;5234
+TIMETABLE 5234-Di
+21,S,Btl,6,,2 3 6 7
+28,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5238
+TIMETABLE 5238-NDi
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+58,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 5238-Di
+20,S,Btl,6,,2 3 6 7
+27,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+58,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5240
+TIMETABLE 5240-Di
+20,S,Btl,6,,2 3 6 7
+27,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5248
+TIMETABLE 5248-Vr
+19,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,6,,2 3 6 7
+-,TO,Ehv
+END
+
+;5256
+TIMETABLE 5256-Di
+21,S,Btl,6,,2 3 6 7
+28,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5264
+TIMETABLE 5264
+20,S,Btl,6,,2 3 6 7
+26,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,7,,2 3 6 7
+-,TO,Ehv
+END
+
+;5288
+TIMETABLE 5288-Ma
+22,S,Btl,6,,2 3 6 7
+29,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,2,,1 2 3
+58,D
+65,S,Ot,2,,1 2 3
+72,S,Btl,6,,2 3 6 7
+-,TO,Ehv
+END
+
+TIMETABLE 5288-Di
+22,S,Btl,6,,2 3 6 7
+29,S,Ot,3,,1 2 3
+35,A,Tb,2,,1 2 3
+37,D
+41,A,Tbu,3,,1 2 3
+-,CHG,52$R2$$x2;-1$,,,,R
+53,D
+57,A,Tb,1,,1 2 3
+58,D
+63,S,Ot,1,,1 2 3
+70,S,Btl,6,,2 3 6 7
+-,TO,Ehv
+END

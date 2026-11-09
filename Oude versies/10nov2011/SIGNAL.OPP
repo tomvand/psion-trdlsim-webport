@@ -1,0 +1,404 @@
+PROC createsignal:(name$,dir%,block$,type%,x%,y%,sprite%,berthx%,berthy%,berthalign%)
+	LOCAL <signal*>addr@
+	addr@=ALLOC(SIZEOF(signal))
+	
+	addr@->name$=name$
+	addr@->dir%=dir%
+	addr@->link_name$=block$
+	addr@->link@=NULL
+	addr@->type%=type%
+	addr@->mode%=SIG_MODE_NOR
+	addr@->x%=x%
+	addr@->y%=y%
+	addr@->sprite%=sprite%
+	addr@->berthx%=berthx%
+	addr@->berthy%=berthy%
+	addr@->berthalign%=berthalign%
+	addr@->berth$=""
+	addr@->berthhandle%=NULL
+	addr@->lastberth$=""
+	addr@->speed%=NULL //NULL=geen limiet
+	addr@->laststate%=STATE_FREE
+	addr@->lastaspect%=SIG_ASPECT_UNDEFINED
+	
+	signallist@=addptrlist:(signallist@,addr@)
+	
+	RETURN addr@
+ENDP
+
+PROC updatesignal:(<signal*>s@)
+	LOCAL cur@, aspect%, state%, <signal*>nextsig@, dir%
+	LOCAL <circuit*>c@, last@, temp@, <circuit*>c2@
+	LOCAL <junction*>j@
+	LOCAL berth$(255)
+	// Bepaal ASPECT
+	cur@=s@->link@
+	temp@=cur@
+	dir%=s@->dir%
+	last@=NULL
+	cur@=getnextcircuit:(temp@,dir%,last@)
+	IF cur@<>NULL
+		IF PEEKW(cur@)=TYPE_CIRCUIT
+			c@=cur@
+			IF c@->dirchange%=1
+				dir%=oppositedir:(dir%)
+			ENDIF
+		ENDIF
+	ENDIF
+	last@=temp@
+	aspect%=-1
+		// Bepaal speciale gevallen
+	IF s@->type%=SIG_TYPE_BUFFER
+		aspect%=SIG_ASPECT_RED
+	ELSEIF s@->type%=SIG_TYPE_PORTAL
+		s@->aspect%=SIG_ASPECT_GREEN
+		c@=s@->link@
+		IF s@->laststate%=STATE_BLOCKED AND c@->state%<>STATE_BLOCKED AND s@->berthhandle%<>NULL
+			clearberth:(s@)
+		ENDIF
+		s@->laststate%=c@->state%
+		RETURN
+	ELSEIF s@->type%=SIG_TYPE_UNPROTECTED
+		s@->aspect%=SIG_ASPECT_SHUNT
+		c@=s@->link@
+		IF s@->laststate%=STATE_BLOCKED AND c@->state%<>STATE_BLOCKED AND s@->berthhandle%<>NULL
+			clearberth:(s@)
+		ENDIF
+		s@->laststate%=c@->state%
+		RETURN
+	ENDIF
+	WHILE aspect%=-1
+		IF cur@=NULL
+			aspect%=SIG_ASPECT_RED
+			BREAK
+		ELSE
+			IF PEEKW(cur@)=TYPE_JUNCTION
+				j@=cur@
+				IF j@->tgt_dir% <> j@->dir
+					aspect%=SIG_ASPECT_RED
+					BREAK
+				ENDIF
+			ENDIF
+			state%=getcircuitstate:(cur@)
+			IF state%=STATE_BLOCKED
+				IF s@->mode%=SIG_MODE_SHUNT
+					aspect%=SIG_ASPECT_SHUNT
+				ELSE
+					aspect%=SIG_ASPECT_RED
+				ENDIF
+				BREAK
+			ENDIF
+			IF (state%=STATE_FREE AND s@->type%=SIG_TYPE_MAN)
+				aspect%=SIG_ASPECT_RED
+				BREAK
+			ENDIF
+			IF (s@->type%=SIG_TYPE_MAN AND state%=STATE_RESERVED AND getcircuitworkingdir:(cur@)<>s@->dir%)
+				aspect%=SIG_ASPECT_RED
+				BREAK
+			ENDIF
+			IF PEEKW(cur@)=TYPE_CIRCUIT
+				c@=cur@
+				nextsig@=c@->signal@(dir%)
+				IF nextsig@<>NULL
+					IF s@->mode%=SIG_MODE_SHUNT
+						aspect%=SIG_ASPECT_SHUNT
+					ELSEIF nextsig@->type%=SIG_TYPE_BUFFER
+						aspect%=SIG_ASPECT_YELLOW
+						BREAK
+					ELSEIF nextsig@->type%=SIG_TYPE_PORTAL
+						aspect%=SIG_ASPECT_GREEN
+						BREAK
+					ELSEIF nextsig@->type%=SIG_TYPE_UNPROTECTED
+						aspect%=SIG_ASPECT_RED
+						BREAK
+					ELSE
+						IF nextsig@->aspect%=SIG_ASPECT_RED OR nextsig@->aspect%=SIG_ASPECT_SHUNT
+							aspect%=SIG_ASPECT_YELLOW
+							BREAK
+						ENDIF
+						aspect%=SIG_ASPECT_GREEN
+					ENDIF
+					BREAK
+				ENDIF
+			ENDIF
+		ENDIF
+		temp@=cur@
+		cur@=getnextcircuit:(temp@,dir%,last@)
+		IF cur@<>NULL
+			IF PEEKW(cur@)=TYPE_CIRCUIT
+				c@=cur@
+				IF c@->dirchange%=1
+					dir%=oppositedir:(dir%)
+				ENDIF
+			ENDIF
+		ENDIF
+		last@=temp@
+	ENDWH
+	
+	// Stel aspect in
+	s@->aspect%=aspect%
+	
+	// Teken sein
+	IF aspect% <> s@->lastaspect%
+		gAT s@->x%*TILE_WIDTH, s@->y%*TILE_HEIGHT
+		gCOPY bmp_signal%,s@->sprite%*TILE_WIDTH,s@->aspect%*TILE_HEIGHT,TILE_WIDTH,TILE_HEIGHT,3
+	ENDIF
+
+	// Geef berth door als sein is gepasseerd
+	c@=s@->link@
+	c2@=c@
+	c@=getnextcircuit:(c@,dir%,NULL)
+	IF c@<>NULL
+		IF PEEKW(c@)=TYPE_CIRCUIT
+			IF c@->dirchange%=1
+				dir%=oppositedir:(dir%)
+			ENDIF
+		ENDIF
+	ENDIF
+//	IF (aspect%=SIG_ASPECT_RED AND s@->lastaspect% <> SIG_ASPECT_RED AND c@->state%=STATE_BLOCKED) OR (s@->laststate%=STATE_BLOCKED AND c@->state%<>STATE_BLOCKED)
+	IF c@<>NULL
+		IF getcircuitstate:(c@)=STATE_BLOCKED AND s@->laststate%<>STATE_BLOCKED AND s@->lastaspect%<>SIG_ASPECT_RED AND c2@->state%=STATE_BLOCKED
+			s@->laststate%=c@->state%
+			// Sein springt op rood
+			// Geef berth door
+			// nextsig werkt niet, omdat pad is geblokkeerd door
+			// eigen trein...
+			berth$=s@->berth$
+			// Zoek volgend sein
+			WHILE cur@<>NULL AND nextsig@=NULL
+				IF PEEKW(cur@)=TYPE_CIRCUIT
+					c@=cur@
+					nextsig@=c@->signal@(dir%)
+				ENDIF
+				temp@=cur@
+				cur@=getnextcircuit:(temp@,dir%,last@)
+				IF cur@<>NULL
+					IF PEEKW(cur@)=TYPE_CIRCUIT
+						c@=cur@
+						IF c@->dirchange%=1
+							dir%=oppositedir:(dir%)
+						ENDIF
+					ENDIF
+				ENDIF
+				last@=temp@
+			ENDWH
+			clearberth:(s@)
+			IF nextsig@ <> NULL
+				IF berth$<>""
+					setberth:(nextsig@,berth$)
+				ELSEIF c2@->workingdir%=s@->dir%
+					setberth:(nextsig@,GEN$(alarm_nr&,6))
+					PRINT CHR$(7)+CHR$(7)+CHR$(7)
+					printmessage:("ALARM NUMBER "+GEN$(alarm_nr&,6)+" GENERATED")
+					alarm_nr&+=1
+				ENDIF
+			ENDIF
+			// Zet shunt weer op rood
+			IF s@->mode%=SIG_MODE_SHUNT
+				s@->mode%=SIG_MODE_NOR
+			ENDIF
+		ELSE
+			s@->laststate%=c@->state%
+		ENDIF
+	ENDIF
+	s@->lastaspect%=aspect%
+	
+//	IF s@->berth$<>"" AND s@->lastberth$ <> s@->berth$
+//		drawtext4x8:(s@->berth$,s@->berthx%,s@->berthy%,s@->berthalign%,TEXT_STYLE_INVERTED)
+//		s@->lastberth$ = s@->berth$
+//	ENDIF
+ENDP
+
+PROC updatesignals:
+	LOCAL numsigs%, cursig@
+	LOCAL i%
+	// Gebruik overbodige framerate voor seinen
+	
+	numsigs%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<sigsperframe%
+		cur_sig%+=1
+		IF cur_sig%>=numsigs%
+			cur_sig%=0
+		ENDIF
+		cursig@=PEEKL(signallist@+2+4*cur_sig%)
+		updatesignal:(cursig@)
+		i%+=1
+	ENDWH
+ENDP
+
+PROC getsignalbyname:(tgtname$)
+	LOCAL <signal*>s@, i%, num%, name$(255)
+	num%=PEEKW(signallist@)
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		name$=s@->name$
+		IF UPPER$(name$)=UPPER$(tgtname$)
+			RETURN s@
+		ENDIF
+		i%+=1
+	ENDWH
+	RETURN NULL
+ENDP
+
+PROC setberth:(<signal*>s@,txt$)
+	LOCAL hWnd%, align%
+	LOCAL x%,y%, w%
+	LOCAL i%,num%
+	hWnd%=s@->berthhandle%
+	align%=s@->berthalign%
+	IF hWnd%<>NULL
+		gCLOSE hWnd%
+		num%=PEEKW(berthlist@)
+		i%=num%-1
+		WHILE i%>=0
+			IF PEEKW(berthlist@+2+2*i%)=hWnd%
+				berthlist@=removeintfromlist:(berthlist@,i%)
+			ENDIF
+			i%-=1
+		ENDWH
+	ENDIF
+	w%=LEN(txt$)*4
+	y%=s@->berthy%*8
+	IF align%=TEXT_ALIGN_RIGHT
+		x%=s@->berthx%*4-w%+4
+	ELSE
+		x%=s@->berthx%*4
+	ENDIF
+	hWnd%=gCREATE(x%-viewx%,y%-viewy%,w%,8,1)
+	berthlist@=addintlist:(berthlist@,hWnd%)
+	drawtext4x8:(txt$,0,0,TEXT_ALIGN_LEFT,TEXT_STYLE_INVERTED)
+	s@->berthhandle%=hWnd%
+	s@->berth$=txt$
+	gORDER console_window%,2
+	gORDER console_message_window%,1
+	gUSE panel_window%
+ENDP
+
+PROC clearberth:(<signal*>s@)
+	LOCAL hWnd%, num%, i%
+	IF s@->berthhandle%<>NULL
+		hWnd%=s@->berthhandle%
+		gCLOSE hWnd%
+		num%=PEEKW(berthlist@)
+		i%=num%-1
+		WHILE i%>=0
+			IF PEEKW(berthlist@+2+2*i%)=hWnd%
+				berthlist@=removeintfromlist:(berthlist@,i%)
+			ENDIF
+			i%-=1
+		ENDWH
+		s@->berth$=""
+		s@->berthhandle%=NULL
+	ENDIF
+ENDP
+
+PROC clearberthbyname:(name$)
+	LOCAL num%, i%
+	LOCAL <signal*>s@
+	//gIPRINT "Commando tijdelijk geblokkeerd"
+	//RETURN
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF UPPER$(s@->berth$)=UPPER$(name$)
+			clearberth:(s@)
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP
+
+PROC replaceberthbyname:(name$,new$)
+	LOCAL num%, i%
+	LOCAL <signal*>s@, <train*>t@
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF UPPER$(s@->berth$)=UPPER$(name$)
+			setberth:(s@,new$)
+		ENDIF
+		i%+=1
+	ENDWH
+	
+	// Vervang ook naam van trein
+	num%=PEEKW(trainlist@)
+	i%=0
+	WHILE i%<num%
+		t@=PEEKL(trainlist@+2+4*i%)
+		IF UPPER$(t@->name$)=UPPER$(name$)
+			t@->name$=new$
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP
+
+PROC reverseberthbyname:(name$)
+	LOCAL num%,i%
+	LOCAL <signal*>s@
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF UPPER$(s@->berth$)=UPPER$(name$)
+			reverseberth:(s@)
+			BREAK
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP
+
+PROC reverseberth:(<signal*>s@)
+	LOCAL <circuit*>c@, dir%, <signal*>opp@
+	LOCAL last@, temp@
+	c@=s@->link@
+	dir%=oppositedir:(s@->dir%)
+	
+	last@=NULL
+	WHILE c@<>NULL
+		IF PEEKW(c@)=TYPE_CIRCUIT
+			opp@=c@->signal@(dir%)
+			IF opp@<>NULL
+				setberth:(opp@,s@->berth$)
+				clearberth:(s@)
+				BREAK
+			ENDIF
+		ENDIF
+		temp@=c@
+		c@=getnextcircuit:(temp@,dir%,last@)
+		last@=temp@
+	ENDWH
+ENDP
+
+PROC splitberthbyname:(name$,new$)
+	LOCAL num%,i%
+	LOCAL <signal*>s@
+	LOCAL <circuit*>c@, dir%, <signal*>opp@
+	LOCAL last@, temp@
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF UPPER$(s@->berth$)=UPPER$(name$)
+			// Zoek berth in andere richting
+			c@=s@->link@
+			dir%=oppositedir:(s@->dir%)
+			last@=NULL
+			WHILE c@<>NULL
+				IF PEEKW(c@)=TYPE_CIRCUIT
+					opp@=c@->signal@(dir%)
+					IF opp@<>NULL
+						setberth:(opp@,new$)
+						BREAK
+					ENDIF
+				ENDIF
+				temp@=c@
+				c@=getnextcircuit:(temp@,dir%,last@)
+				last@=temp@
+			ENDWH
+			BREAK
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP

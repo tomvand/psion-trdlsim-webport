@@ -1,0 +1,15 @@
+Parser handleiding
+In dit bestand staat een uitleg over de syntax en het gebruik van de .pnl
+bestanden.
+Panel (.pnl) bestanden
+Het panel-bestand bevat het complete emplacement incl het bijbehorende paneel.
+Syntax
+Het panel-bestand kent de volgende commandos:
+;: Commentaar
+!: Print het volgende commentaar in het logbestand
+CIRCUIT name,up,dn,length,lim: Maak een circuit met deze waarden
+ELEMENT x,y,sprite: Voeg een element toe aan het LAATSTE circuit
+JUNCTION name,base,nor,alt,basedir,len,lim,speed,dir,x,y,sprite
+SIGNAL name,dir,circuit,type,x,y,sprite,berthx,berthy,berthalign
+SYMBOL x,y,sprite
+TEXT text,x,y,align,style

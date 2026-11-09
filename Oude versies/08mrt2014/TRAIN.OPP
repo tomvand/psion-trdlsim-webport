@@ -1,0 +1,642 @@
+PROC createtrain:(name$,dir%,length%)
+	LOCAL <train*>t@
+	// Reserveer geheugen
+	t@=ALLOC(SIZEOF(train))
+	t@->circuitaddrlist@=createlist:
+	t@->circuitposlist@=createlist:
+	// Voeg variabelen toe
+	t@->name$=name$
+	t@->dir%=dir%
+	t@->length%=length%
+	t@->sigspeed%=NULL
+	t@->timetable@=NULL
+	t@->waittime=0
+	t@->speed=0
+	t@->timered=0
+
+	t@->canpasssignal%=0
+	
+//	// Voeg toe aan trainlist VERPLAATST NAAR ENTERTRAIN
+//	trainlist@=addptrlist:(trainlist@,t@)
+	RETURN t@
+ENDP
+
+PROC removetrain:(<train*>t@)
+	LOCAL i%, num%, ptr@
+	
+	// Maak circuits leeg (indien nodig)
+	num%=PEEKW(t@->circuitaddrlist@)
+	i%=0
+	WHILE i%<num%
+		ptr@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+		leavecircuit:(ptr@,t@)
+		i%+=1
+	ENDWH
+	
+	// Verwijder lijsten
+	FREEALLOC t@->circuitaddrlist@
+	FREEALLOC t@->circuitposlist@
+	
+	// Verwijder uit trainlist
+	num%=PEEKW(trainlist@)
+	i%=0
+	WHILE i%<num%
+		IF PEEKL(trainlist@+2+4*i%)=t@
+			trainlist@=removeptrfromlist:(trainlist@,i%)
+			i%-=1
+		ENDIF
+		i%+=1
+	ENDWH
+	
+	// Invalidate timetable
+	IF t@->timetable@ <> NULL
+		invalidatetimetable:(t@->timetable@)
+	ENDIF
+	
+	// Verwijder trein
+	FREEALLOC t@
+ENDP
+
+PROC entertrain:(<train*>t@,<circuit*>c@)
+	LOCAL dir%, length%
+	IF c@->state%=STATE_BLOCKED OR (c@->state%=STATE_RESERVED AND c@->workingdir%<>t@->dir%)
+		gIPRINT "Bad spawn"
+		RETURN
+	ENDIF
+	// Plaats trein
+	entercircuit:(c@,t@)
+	c@->workingdir%=t@->dir%
+	t@->circuitaddrlist@=insertptrlist:(t@->circuitaddrlist@,c@,0)
+	length%=c@->length%
+	t@->circuitposlist@=insertfloatlist:(t@->circuitposlist@,length%,0)
+	// Berth instellen moet door aanroepende functie
+	// worden gedaan! Ivm bijvoorbeeld opgesteld materieel enzo
+	// Voeg toe aan lijst actieve treinen
+	trainlist@=addptrlist:(trainlist@,t@)
+	t@->speed=c@->speedlim%
+ENDP
+
+PROC placetrain:(<train*>t@,<circuit*>c@,dist%)
+	// Plaatst trein op een circuit
+	// dist is afstand vanaf neus trein tot einde circuit
+	LOCAL <circuit*>cur@, len%, pos%, dir%
+	
+	dir%=oppositedir:(t@->dir%)
+	
+	// Eerste circuit
+	cur@=c@
+	entercircuit:(cur@,t@)
+	t@->circuitaddrlist@=addptrlist:(t@->circuitaddrlist@,c@)
+	t@->circuitposlist@=addfloatlist:(t@->circuitposlist@,dist%)
+	len%=cur@->length%-dist%
+	cur@=getnextcircuit:(cur@,dir%,NULL)
+	
+	// Verdere circuits
+	WHILE cur@<>NULL AND len%<t@->length%
+		entercircuit:(cur@,t@)
+		t@->circuitaddrlist@=addptrlist:(t@->circuitaddrlist@,cur@)
+		t@->circuitposlist@=addfloatlist:(t@->circuitposlist@,-len%)
+		len%+=cur@->length%
+		cur@=getnextcircuit:(cur@,dir%,NULL)
+	ENDWH
+	
+	trainlist@=addptrlist:(trainlist@,t@)
+ENDP
+
+PROC updatetrain:(<train*>t@)
+	LOCAL speed%, ptr@, dist%, <circuit*>circ@
+	LOCAL <signal*>s@, dir%, i%, num%
+	LOCAL <circuit*>next@, <signal*>nextsig@
+	LOCAL <timetable*>ttb@
+	LOCAL ttime&, acty%, arg1$(255), arg2$(255), arg3$(255), arg4$(255), arg5$(255)
+	LOCAL <timetable*>newttb@
+	LOCAL <platform*>p@
+	LOCAL positie
+	LOCAL wtemp%, offset%	// Voor tijdelijk gebruik bij acts
+	LOCAL tlist@, <train*>other@, closetotrain% // Is true als gekoppeld kan worden
+	LOCAL traindist
+	LOCAL <pretrain*>pt@
+	
+	// Kijk of trein uberhaupt nog in beeld is
+	// Denk eraan dat deze functie alleen wordt aangeroepen
+	// als een trein ooit geactiveerd/geplaatst is!
+	num%=PEEKW(t@->circuitaddrlist@)
+	IF num%<1
+		removetrain:(t@)
+		RETURN
+	ENDIF
+	
+	// Bepaal snelheid
+	ptr@=t@->circuitposlist@
+	dist%=INT(PEEKF(ptr@+2)) // Afstand voorste deel tot grens circuit
+	ptr@=t@->circuitaddrlist@
+	circ@=PEEKL(ptr@+2) // Adres voorste circuit
+	IF PEEKW(circ@)=TYPE_CIRCUIT
+		speed%=circ@->speedlim%
+		dir%=t@->dir%
+		s@=circ@->signal@(dir%)
+//		IF s@<>NULL AND s@->aspect%=SIG_ASPECT_RED AND dist%<20 // Stoppen voor rood
+//			speed%=0
+//		ENDIF
+	ELSE
+		speed%=PEEKW(circ@+OFFSETOF(junction,speedlim%))
+	ENDIF
+	IF t@->sigspeed%<>NULL AND t@->sigspeed%<speed%
+		speed%=t@->sigspeed%
+	ENDIF
+	
+	// Kijk of trein dicht bij andere trein staat
+	closetotrain%=FALSE
+	tlist@=getcircuittrainlist:(circ@)
+	num%=PEEKW(tlist@)
+	i%=0
+	WHILE num%>1 AND i%<num%
+		other@=PEEKL(tlist@+2+4*i%)
+		IF other@=t@ OR other@=NULL
+			i%+=1
+			CONTINUE
+		ENDIF
+		// Kijk of afstand tot trein klein is
+		IF other@->dir%=t@->dir%
+			// Neus - achter afstand
+			wtemp%=PEEKW(other@->circuitposlist@)-1
+			traindist=PEEKF(t@->circuitposlist@+2) - (PEEKF(other@->circuitposlist@+2+8*wtemp%)+other@->length%)
+			IF traindist < 5 AND traindist > -5
+				closetotrain%=TRUE
+				speed%=0
+				// gIPRINT "Neus-achter"
+				BREAK
+			ENDIF
+		ELSE
+			// Neus - neus afstand
+			ptr@=PEEKL(other@->circuitaddrlist@+2)
+			traindist=PEEKF(t@->circuitposlist@+2) - (getcircuitlength:(ptr@)-PEEKF(other@->circuitposlist@+2))
+			IF traindist < 5 AND traindist > -5
+				closetotrain%=TRUE
+				speed%=0
+				// gIPRINT "Neus-neus"
+				BREAK
+			ENDIF
+		ENDIF
+		i%+=1
+	ENDWH
+	
+	// Kijk naar timetable
+	ttb@=t@->timetable@
+	IF ttb@<>NULL
+		IF PEEKW(ttb@->actlist@)>0
+			// Er is een timetable, kijk naar eerstvolgende line
+			acty%=PEEKW(ttb@->actlist@+2)
+			ttime&=PEEKL(ttb@->timelist@+2)
+			arg1$=PEEK$(ttb@->arg1list@+2)
+			arg2$=PEEK$(ttb@->arg2list@+2)
+			arg3$=PEEK$(ttb@->arg3list@+2)
+			arg4$=PEEK$(ttb@->arg4list@+2)
+			arg5$=PEEK$(ttb@->arg5list@+2)
+			// Controleer dat trein niet de verkeerde kant
+			// op wordt gestuurd
+			IF acty%=ACTY_ARRIVE OR acty%=ACTY_STOP OR acty%=ACTY_PASS OR acty%=ACTY_LEAVE
+				IF PEEKW(circ@)=TYPE_CIRCUIT
+					IF circ@->name$<>"" AND LOC(" "+arg5$+" "," "+circ@->name$+" ")<>0
+						// Verkeerd spoor
+						IF dist%<20
+							speed%=0
+							telephone_train_placecall:(t@,"traincall_wrongway")
+							ttinsertline:(t@->timetable@,0,INT(TIME_NONE),ACTY_WAIT_FOR_INSTRUCTIONS,"","","","","")
+							acty%=ACTY_WAIT_FOR_INSTRUCTIONS
+						ELSE
+							speed%=SPEED_CAUTION
+						ENDIF
+					ENDIF
+				ENDIF
+			ENDIF
+			// Verwerk timetable
+			IF acty%=ACTY_DEPART
+				// Laat trein wachten tot vertrektijd
+				// Zoek volgend sein
+				next@=circ@
+				dir%=t@->dir%
+				WHILE next@<>NULL
+					IF PEEKW(next@)=TYPE_CIRCUIT
+						nextsig@=next@->signal@(dir%)
+						IF nextsig@<>NULL
+							BREAK
+						ENDIF
+					ENDIF
+					next@=getnextcircuit:(next@,dir%,NULL)
+				ENDWH
+				// Bepaal of trein mag vertrekken
+				IF nextsig@<>NULL
+					IF nextsig@->aspect%<>SIG_ASPECT_RED AND ttime& < time AND t@->waittime<=0 // LET OP moet nog gefixt worden met nachtgrens!
+						ttclearline:(ttb@,0)
+					ELSE
+						speed%=0
+						IF nextsig@->aspect%=SIG_ASPECT_RED AND ttime& < time AND t@->waittime<=0 AND t@->timered=0
+							// printmessage:("#Train "+t@->name$+" ready to depart")
+							t@->timered=120
+						ENDIF
+					ENDIF
+				ENDIF
+			ELSEIF acty%=ACTY_ARRIVE OR acty%=ACTY_STOP
+				// Controleer dat trein aankomt
+				IF PEEKW(circ@)=TYPE_CIRCUIT // AND dist%<20
+					p@=circ@->platform@
+					IF p@<>NULL
+						// Klopt (sub)perron?
+						// Veel geneste IFs ivm lengte condition
+						IF UPPER$(p@->locname$)=UPPER$(arg1$) AND ((p@->subname$="") OR (UPPER$(arg3$)=UPPER$(p@->subname$)) OR ((p@->subdir%=DIR_BOTH OR p@->subdir%=t@->dir%) AND s@->aspect%=SIG_ASPECT_RED) OR (p@->subdir% <> t@->dir% AND p@->subdir%<>DIR_BOTH))
+							IF (LOC( " "+UPPER$(arg4$)+" "," "+UPPER$(p@->platfname$+p@->subname$)+" ") <> 0) OR arg4$="" // Dus als (sub)perron gebruikt mag worden
+								// Aankomst
+								IF speed%>SPEED_CAUTION
+									speed%=SPEED_CAUTION
+								ENDIF
+								IF acty%=ACTY_ARRIVE AND dist%<20
+									t@->waittime=TIME_MIN_WAIT
+									ttclearline:(ttb@,0)
+								ELSEIF acty%=ACTY_STOP AND dist%<20
+									t@->waittime=TIME_MIN_WAIT
+									POKEW ttb@->actlist@+2,ACTY_DEPART
+								ENDIF
+							ENDIF
+						ENDIF
+					ENDIF
+				ENDIF
+			ELSEIF acty%=ACTY_PASS
+				// Controleer dat trein passeert
+				IF PEEKW(circ@)=TYPE_CIRCUIT // AND dist%<20
+					p@=circ@->platform@
+					IF p@<>NULL
+						IF p@->locname$=arg1$
+							// Trein passeert locatie
+							ttclearline:(ttb@,0)
+						ENDIF
+					ENDIF
+				ENDIF
+			ELSEIF acty%=ACTY_REVERSE
+				speed%=0
+				reversetrain:(t@)
+				//ttclearline:(ttb@,0)
+				POKEW ttb@->actlist@+2, ACTY_REVERSE_WAIT
+				t@->waittime=t@->waittime+TIME_REVERSE
+			ELSEIF acty%=ACTY_REVERSE_WAIT
+				speed%=0
+				IF t@->waittime <= 0
+					ttclearline:(ttb@,0)
+					//gIPRINT "Reverse klaar"
+				ENDIF
+			ELSEIF acty%=ACTY_CHANGE
+				speed%=0
+				// Laad pretrain met nieuwe ttb
+				pt@=tmgrloadpretrain:(arg1$)
+				// Sla chg commando op in ttb met oude naam
+				// als ttb is gewijzigd
+				IF RIGHT$(ttb@->name$,1)="*"
+					newttb@=createtimetable:(ttb@->name$)
+					ttaddline:(newttb@,ttime&,acty%,arg1$,arg2$,arg3$,arg4$,arg5$)
+					invalidatetimetable:(newttb@)
+				ENDIF
+				// Verwijder huidige timetable
+				removetimetable:(t@->timetable@)
+				// Neem ttb van pretrain over
+				t@->timetable@=pt@->ttb@
+				t@->name$=arg1$
+				removepretrain:(pt@)
+				// Update trein
+				t@->name$=arg1$
+				t@->waittime=t@->waittime+TIME_CHANGE
+				IF LOC(arg2$,"R")<>0
+					// Trein moet ook keren
+					reversetrain:(t@)
+					t@->waittime=t@->waittime+TIME_REVERSE
+				ENDIF
+			ELSEIF acty%=ACTY_SPLIT
+				speed%=0
+				wtemp%=VAL(arg1$)
+				splittrain:(t@,wtemp%,arg2$)
+				POKEW ttb@->actlist@+2, ACTY_SPLIT_WAIT
+				t@->waittime=t@->waittime+TIME_SPLIT
+			ELSEIF acty%=ACTY_SPLIT_WAIT
+				speed%=0
+				IF t@->waittime <= 0
+					ttclearline:(ttb@,0)
+				ENDIF
+			ELSEIF acty%=ACTY_LEAVE
+				// Kijk of trein via goeie circuit (arg2$) rijdt
+				IF UPPER$(circ@->name$)=arg2$
+					ttclearline:(ttb@,0)
+				ENDIF
+			ELSEIF acty%=ACTY_JOIN
+				IF closetotrain%=TRUE
+					// Koppel treinen
+					// Kijk of trein doorgaat als andere trein
+					IF arg1$<>""
+						IF UPPER$(arg5$)="R" OR UPPER$(arg5$)="REAR"
+							// Gebruik timetable van andere trein
+							invalidatetimetable:(t@->timetable@)
+							t@->timetable@=other@->timetable@
+							ttb@=t@->timetable@
+							t@->name$=other@->name$
+							other@->timetable@=NULL	// anders wordt de ttb verwijderd
+						ENDIF
+					ENDIF
+					jointrains:(t@,other@)
+					t@->waittime=t@->waittime+TIME_JOIN
+					POKEW ttb@->actlist@+2, ACTY_JOIN_WAIT
+				ENDIF
+			ELSEIF acty%=ACTY_JOIN_WAIT
+				speed%=0
+				IF t@->waittime <= 0
+					ttclearline:(ttb@,0)
+				ENDIF
+			ELSEIF acty%=ACTY_JOIN_PASSIVE
+				speed%=0
+			ELSEIF acty%=ACTY_WAIT_FOR_INSTRUCTIONS
+				speed%=0
+			ELSEIF acty%=ACTY_SETROUTE
+				// Zoek volgend sein
+				next@=circ@
+				dir%=t@->dir%
+				WHILE next@<>NULL
+					IF PEEKW(next@)=TYPE_CIRCUIT
+						nextsig@=next@->signal@(dir%)
+						IF nextsig@<>NULL
+							BREAK
+						ENDIF
+					ENDIF
+					next@=getnextcircuit:(next@,dir%,NULL)
+				ENDWH
+				IF nextsig@<>NULL
+					// Set a route from the next signal to the desired track
+					printmessage:(t@->name$+": "+nextsig@->route$+" "+arg1$+" R")
+					IF setroute:(nextsig@->route$+" "+arg1$+" R")=ERR_OK
+						printmessage:("Route set successfully by train!")
+					ELSE
+						printmessage:("Train cannot set route!")
+					ENDIF
+					ttclearline:(ttb@,0)
+				ELSE
+					gIPRINT "Cannot set route, no next signal!"
+				ENDIF
+			ELSE
+				ttclearline:(ttb@,0)
+			ENDIF // Activities
+		ENDIF // geen lege ttb
+	ELSE
+		// geen timetable
+		speed%=0
+	ENDIF // ttb aanwezig
+	// Controleer minimum wachttijd
+	IF t@->waittime > 0
+		t@->waittime = t@->waittime - delta*PEEKW(trainlist@)
+		speed%=0
+	ENDIF
+
+	// Kijk naar sein
+	IF s@<>NULL AND s@->aspect%=SIG_ASPECT_RED AND dist%<20 AND speed%<>0 AND t@->canpasssignal%=0 // Stoppen voor rood
+		// Trein moet wachten vanwege sein
+		speed%=0
+		IF t@->timered=0
+			t@->timered=120
+		ENDIF
+	ELSEIF s@->aspect%<>SIG_ASPECT_RED
+		IF t@->timered=-1
+			telephone_train_cancelcall:(t@)
+		ENDIF
+		t@->timered=0
+	ELSEIF t@->canpasssignal%<>0
+		// Trein rijdt (met toestemming) door rood
+		t@->sigspeed%=SPEED_CAUTION
+		t@->timered=0
+	ENDIF
+
+	// Bel als trein te lang moet wachten
+	IF t@->timered>0
+		t@->timered=t@->timered-delta*timerate*PEEKW(trainlist@)
+		IF t@->timered<=0
+			// Staat (te) lang te wachten
+			t@->timered=-1
+			// printmessage:("~TEMP trein "+t@->name$+" staat voor rood sein")				
+			telephone_train_placecall:(t@,"traincall_red_signal")
+		ENDIF
+	ENDIF
+	
+	// Bereken nieuwe snelheid
+	IF speed%>t@->speed
+		t@->speed=t@->speed+0.75*delta*timerate*PEEKW(trainlist@)
+	ELSEIF speed%<t@->speed
+		t@->speed=speed%
+	ENDIF
+	
+	// Verplaats trein
+	num%=PEEKW(t@->circuitposlist@)
+	i%=0
+	WHILE i%<num%
+		positie=PEEKF(t@->circuitposlist@+2+8*i%)
+		positie=positie-t@->speed/3.6*delta*PEEKW(trainlist@)
+		IF (i%=num%-1) AND (positie < -t@->length%)
+			// trein verlaat circuit
+			circ@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+			leavecircuit:(circ@,t@)
+			t@->circuitposlist@=removefloatfromlist:(t@->circuitposlist@,i%)
+			t@->circuitaddrlist@=removeptrfromlist:(t@->circuitaddrlist@,i%)
+			num%-=1
+		ELSE
+			POKEF t@->circuitposlist@+2+8*i%, positie
+			i%+=1
+		ENDIF
+	ENDWH
+	// Kijk of trein nieuw circuit binnenrijdt
+	IF PEEKF(t@->circuitposlist@+2)<0
+		// Nieuw circuit
+		// Kijk eerst naar sein
+		circ@=PEEKL(t@->circuitaddrlist@+2)
+		s@=circ@->signal@(dir%)
+		IF s@<>NULL AND PEEKW(circ@)=TYPE_CIRCUIT
+			//printmessage:("Passeer sein","DBG")
+			//printmessage:("Aspect "+GEN$(s@->aspect%,5),"DBG")
+			IF s@->aspect%=SIG_ASPECT_YELLOW OR s@->aspect%=SIG_ASPECT_SHUNT
+				t@->sigspeed%=SPEED_CAUTION
+				//printmessage:("Caution","DBG")
+			ELSE
+				t@->sigspeed%=NULL
+			ENDIF
+		ELSE
+			s@=NULL // ivm updatecode verderop
+		ENDIF
+		t@->canpasssignal%=0	// Geldt maar voor 1 sein!
+		// circuits
+		positie=-PEEKF(t@->circuitposlist@+2)
+		dist%=0
+//		circ@=PEEKL(t@->circuitaddrlist@+2) staat bij sein
+//		WHILE dist%<positie
+		IF dist%<positie	// IF ipv WHILE zodat maar 1 circuit per update binnen wordt gereden
+			// Voeg nieuw circuit toe
+			circ@=getnextcircuit:(circ@,t@->dir%,NULL)
+//			IF circ@=NULL
+//				// Einde rails (portaal)
+//				BREAK
+//			ENDIF
+			IF circ@<>NULL
+				IF PEEKW(circ@)=TYPE_CIRCUIT
+					dist%+=circ@->length%
+					// Kijk of richting trein verandert
+					IF circ@->dirchange%=1
+						t@->dir%=oppositedir:(t@->dir%)
+					ENDIF
+				ELSE
+					dist%+=PEEKW(circ@+OFFSETOF(junction,length%))
+				ENDIF
+				t@->circuitaddrlist@=insertptrlist:(t@->circuitaddrlist@,circ@,0)
+				t@->circuitposlist@=insertfloatlist:(t@->circuitposlist@,dist%-positie,0)
+				IF PEEKW(circ@)=TYPE_CIRCUIT
+					IF circ@->state%=STATE_FREE
+						//ivm alarmnummer als trein achter andere rijdt
+						circ@->workingdir%=t@->dir%
+					ENDIF
+				ENDIF
+				entercircuit:(circ@,t@)
+	//		ENDWH
+			ENDIF
+		ENDIF
+		IF s@<>NULL	// Sein gepasseerd
+			updatesignal:(s@)	// ivm betrouwbaarheid berths
+		ENDIF
+	ENDIF
+	// gIPRINT GEN$(PEEKF(t@->circuitposlist@+2),10)
+ENDP
+
+PROC updatetrains:
+	LOCAL <train*>t@, dbg$(255)
+	IF PEEKW(trainlist@)=0
+		RETURN
+	ENDIF
+	IF cur_train% >= PEEKW(trainlist@)
+		cur_train%=0
+	ENDIF
+	t@=PEEKL(trainlist@+2+4*cur_train%)
+	updatetrain:(t@)
+	cur_train%+=1
+ENDP
+
+PROC reversetrain:(<train*>t@)
+	LOCAL newaddrlist@, newposlist@
+	LOCAL <circuit*>c@, i%
+	
+	// Keer geladen circuits om
+	newaddrlist@=createlist:
+	newposlist@=createlist:
+	i%=PEEKW(t@->circuitaddrlist@)-1
+	WHILE i%>=0
+		c@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+		newaddrlist@=addptrlist:(newaddrlist@,c@)
+		newposlist@=addfloatlist:(newposlist@,c@->length%-PEEKF(t@->circuitposlist@+2+8*i%)-t@->length%)
+		i%-=1
+	ENDWH
+	
+	// Update trein
+	t@->dir%=oppositedir:(t@->dir%)
+	FREEALLOC t@->circuitaddrlist@
+	FREEALLOC t@->circuitposlist@
+	t@->circuitaddrlist@=newaddrlist@
+	t@->circuitposlist@=newposlist@
+ENDP
+
+PROC gettrainbyname:(name$)
+	LOCAL num%,i%,<train*>t@
+	num%=PEEKW(trainlist@)
+	i%=0
+	WHILE i%<num%
+		t@=PEEKL(trainlist@+2+4*i%)
+		IF UPPER$(t@->name$)=UPPER$(name$)
+			RETURN t@
+		ENDIF
+		i%+=1
+	ENDWH
+	RETURN NULL
+ENDP
+
+PROC changetrainlength:(<train*>t@,len%)
+	LOCAL i%, remain, <circuit*>c@, <junction*>j@
+	
+	// Kijk eerst of trein korter of langer wordt
+	IF len%<t@->length%
+		// Trein wordt korter
+		t@->length%=len%
+		i%=PEEKW(t@->circuitposlist@)-1
+		WHILE i%>=0
+			// Verwijder circuits als deze vrijkomen
+			IF -PEEKF(t@->circuitposlist@+2+8*i%) > len%
+				leavecircuit:(PEEKL(t@->circuitaddrlist@+2+4*i%),t@)
+				t@->circuitaddrlist@=removeptrfromlist:(t@->circuitaddrlist@,i%)
+				t@->circuitposlist@=removefloatfromlist:(t@->circuitposlist@,i%)
+			ELSE
+				BREAK
+			ENDIF
+			i%-=1
+		ENDWH
+	ELSE
+		// Trein wordt langer
+		t@->length%=len%
+		i%=PEEKW(t@->circuitaddrlist@)-1
+		c@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+		remain=len%+PEEKF(t@->circuitposlist@+2+8*i%)-getcircuitlength:(c@)
+		WHILE remain>0
+			c@=getnextcircuit:(c@,oppositedir:(t@->dir%),NULL)
+			IF c@=NULL
+				BREAK
+			ENDIF
+			entercircuit:(c@,t@)
+			t@->circuitaddrlist@=addptrlist:(t@->circuitaddrlist@,c@)
+			t@->circuitposlist@=addfloatlist:(t@->circuitposlist@,remain-len%)
+			remain=remain-getcircuitlength:(c@)
+		ENDWH
+	ENDIF
+ENDP
+
+PROC splittrain:(<train*>t@,len%,name$)
+	// Het achterste deel wordt afgesplitst en krijgt naam
+	// en timetable name$. Het voorste deel krijgt
+	// nieuwe lengte len%
+	LOCAL <train*>rear@, positie, <circuit*>circ@
+	LOCAL <timetable*>ttb@
+	LOCAL i%, num%
+	LOCAL <pretrain*>pt@
+	
+	// Bepaal positie achterste deel
+	i%=-1
+	num%=PEEKW(t@->circuitaddrlist@)
+	DO
+		i%+=1
+		circ@=PEEKL(t@->circuitaddrlist@+2+4*i%)		
+	UNTIL i%>=num% OR (PEEKF(t@->circuitposlist@+2+4*i%)+len%>0 AND PEEKF(t@->circuitposlist@+2+4*i%)+len%<circ@->length%)
+	positie=PEEKF(t@->circuitposlist@+2+4*i%)+len%
+	
+	// Plaats achterste deel
+	rear@=createtrain:(name$,t@->dir%,t@->length%-len%)
+	// Laad pretrain met ttb
+	pt@=tmgrloadpretrain:(name$)
+	// Geef ttb aan rear trein
+	rear@->timetable@=pt@->ttb@
+	// Verwijder pretrain
+	removepretrain:(pt@)
+	
+	placetrain:(rear@,circ@,INT(positie))
+	
+	// Kort voorste deel in
+	changetrainlength:(t@,t@->length%-len%)
+ENDP
+
+PROC jointrains:(<train*>t@,<train*>other@)
+	LOCAL <timetable*>ttb@
+	
+	reversetrain:(t@)
+	
+	// Pas lengte van t aan aan totale lengte
+	changetrainlength:(t@,t@->length%+other@->length%)
+	
+	// Verwijder aangekoppelde trein other@
+	removetrain:(other@)
+	
+	// Zet trein weer in goed richting
+	reversetrain:(t@)
+ENDP

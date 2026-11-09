@@ -1,0 +1,6 @@
+STRUCT failure
+	chance_circ_fail
+	time_circ_fail%
+	failedcirclist@
+	failedcirctimelist@
+ENDS

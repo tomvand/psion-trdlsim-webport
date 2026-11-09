@@ -1,0 +1,11 @@
+TRDLsim v0.2
+SIZE 160,30
+;Den Haag HS (Gv)
+OFFSET 80,-1
+INCLUDE Gv
+;Den Haag Mariahoeve (Gvm)
+OFFSET 0,-2
+INCLUDE Gvm
+;Den Haag Laan van NOI (Laa)
+OFFSET 7,10
+INCLUDE Laa

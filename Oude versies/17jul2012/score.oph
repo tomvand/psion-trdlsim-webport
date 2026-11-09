@@ -1,0 +1,6 @@
+STRUCT score
+	minutessaved%
+	minuteslost%
+	
+	maxpossible%
+ENDS

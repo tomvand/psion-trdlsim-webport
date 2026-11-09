@@ -1,0 +1,103 @@
+// Dynamische lijsten
+PROC createlist:
+	LOCAL addr@
+	addr@=ALLOC(2)
+	POKEW addr@, 0
+	RETURN addr@
+ENDP
+
+PROC addptrlist:(list@,ptr@)
+	LOCAL newaddr@, length%
+	length%=PEEKW(list@)+1
+	newaddr@=REALLOC(list@,length%*4+2)
+	POKEL newaddr@+length%*4-2, ptr@
+	POKEW newaddr@, length%
+	RETURN newaddr@
+ENDP
+
+PROC addintlist:(list@,word%)
+	LOCAL newaddr@, length%
+	length%=PEEKW(list@)+1
+	newaddr@=REALLOC(list@,length%*2+2)
+	POKEW newaddr@+length%*2, word%
+	POKEW newaddr@, length%
+	RETURN newaddr@
+ENDP
+
+PROC addfloatlist:(list@,float)
+	LOCAL newaddr@, length%
+	length%=PEEKW(list@)+1
+	newaddr@=REALLOC(list@,length%*8+2)
+	POKEF newaddr@+length%*8-6, float
+	POKEW newaddr@, length%
+	RETURN newaddr@
+ENDP
+
+PROC addstringlist:(list@,string$)
+	LOCAL newaddr@, length%
+	length%=PEEKW(list@)+1
+	newaddr@=REALLOC(list@,length%*256+2)
+	POKE$ newaddr@+length%*256-254, string$
+	POKEW newaddr@, length%
+	RETURN newaddr@
+ENDP
+
+PROC removeptrfromlist:(list@,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+4*index%,-4)
+	POKEW addr@, PEEKW(addr@)-1
+	RETURN addr@
+ENDP
+
+PROC removeintfromlist:(list@,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+2*index%,-2)
+	POKEW addr@, PEEKW(addr@)-1
+	RETURN addr@
+ENDP
+
+PROC removefloatfromlist:(list@,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+8*index%,-8)
+	POKEW addr@, PEEKW(addr@)-1
+	RETURN addr@
+ENDP
+
+PROC removestringfromlist:(list@,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+256*index%,-256)
+	POKEW addr@, PEEKW(addr@)-1
+	RETURN addr@
+ENDP
+
+PROC insertptrlist:(list@,ptr@,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+4*index%,4)
+	POKEL addr@+2+4*index%,ptr@
+	POKEW addr@, PEEKW(addr@)+1
+	RETURN addr@
+ENDP
+
+PROC insertintlist:(list@,int%,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+2*index%,2)
+	POKEW addr@+2+2*index%,int%
+	POKEW addr@, PEEKW(addr@)+1
+	RETURN addr@
+ENDP
+
+PROC insertfloatlist:(list@,float,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+8*index%,8)
+	POKEF addr@+2+8*index%,float
+	POKEW addr@, PEEKW(addr@)+1
+	RETURN addr@
+ENDP
+
+PROC insertstringlist:(list@,string$,index%)
+	LOCAL addr@
+	addr@=ADJUSTALLOC(list@,2+256*index%,256)
+	POKE$ addr@+2+256*index%,string$
+	POKEW addr@, PEEKW(addr@)+1
+	RETURN addr@
+ENDP

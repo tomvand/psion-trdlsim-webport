@@ -1,0 +1,147 @@
+PROC createjunction:(name$,base_name$,nor_name$,alt_name$,basedir%,len%,lim%,dir%,speed,x%,y%,sprite%,pair$)
+	LOCAL <junction*>addr@
+	addr@=ALLOC(SIZEOF(junction))
+	
+	addr@->type%=TYPE_JUNCTION
+	addr@->name$=name$
+	addr@->connect_name$(JN_DIR_BASE)=base_name$
+	addr@->connect_name$(JN_DIR_NOR)=nor_name$
+	addr@->connect_name$(JN_DIR_ALT)=alt_name$
+	addr@->basedir%=basedir%
+	addr@->state%=STATE_FREE
+	addr@->numtrains%=0
+	addr@->length%=len%
+	addr@->speedlim%=lim%
+	addr@->dir=dir%
+	addr@->tgt_dir%=dir%
+	addr@->dirspeed=speed
+	addr@->x%=x%
+	addr@->y%=y%
+	addr@->sprite%=sprite%
+	addr@->defaultdir%=DIR_NONE
+	
+	addr@->lockedbysignal@=NULL
+	addr@->lockedbytrain%=0
+	addr@->pair_name$=pair$
+	addr@->pair@=NULL
+	addr@->pair_asym%=0
+	
+	addr@->trainlist@=createlist:
+	
+	junctionlist@=addptrlist:(junctionlist@,addr@)
+	
+	RETURN addr@
+ENDP
+
+PROC getjunctionbyname:(tgtname$)
+	LOCAL <junction*>jn@, i%, num%, name$(255)
+	num%=PEEKW(junctionlist@)
+	WHILE i%<num%
+		jn@=PEEKL(junctionlist@+2+4*i%)
+		name$=jn@->name$
+		IF UPPER$(name$)=UPPER$(tgtname$)
+			RETURN jn@
+		ENDIF
+		i%+=1
+	ENDWH
+	RETURN NULL
+ENDP
+
+PROC drawjunction:(<junction*>jn@,busy%)
+	gUSE panel_window%
+	gAT TILE_WIDTH*jn@->x%, TILE_HEIGHT*jn@->y%
+	IF busy%=0
+		gCOPY bmp_junction%, TILE_WIDTH*jn@->sprite%, TILE_HEIGHT*jn@->state%, TILE_WIDTH, TILE_HEIGHT, 3
+	ELSE
+		gCOPY bmp_junction%, TILE_WIDTH*jn@->sprite%, TILE_HEIGHT*STATE_BLOCKED, TILE_WIDTH, TILE_HEIGHT, 3
+	ENDIF
+ENDP
+
+PROC activatejunction:(<junction*>jn@)
+	activejnlist@=addptrlist:(activejnlist@,jn@)
+ENDP
+
+PROC deactivatejunction:(<junction*>jn@)
+	LOCAL i%, num%
+	num%=PEEKW(activejnlist@)
+	WHILE i%<num%
+		IF PEEKL(activejnlist@+2+4*i%)=jn@
+			activejnlist@=removeptrfromlist:(activejnlist@,i%)
+			i%-=1
+			num%-=1
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP
+
+PROC updatejunctions:
+	LOCAL <junction*>jn@
+	LOCAL num%, i%, tgt%
+	num%=PEEKW(activejnlist@)
+	WHILE i%<num%
+		jn@=PEEKL(activejnlist@+2+4*i%)
+		tgt%=jn@->tgt_dir%
+		IF jn@->dir < tgt%
+			jn@->dir = jn@->dir + jn@->dirspeed*delta
+			IF jn@->dir > tgt%
+				jn@->dir = jn@->tgt_dir%
+			ENDIF
+		ELSEIF jn@->dir > tgt%
+			jn@->dir = jn@->dir - jn@->dirspeed*delta
+			IF jn@->dir < tgt%
+				jn@->dir = jn@->tgt_dir%
+			ENDIF
+		ENDIF
+		IF jn@->dir = jn@->tgt_dir%
+			drawjunction:(jn@,0)
+			deactivatejunction:(jn@)
+			i%-=1
+			num%-=1
+		ENDIF
+		i%+=1
+	ENDWH
+ENDP
+
+PROC cansetjunctiondir:(<junction*>jn@,tgt%)
+	LOCAL can%, <junction*>pair@
+	IF jn@->tgt_dir%=tgt%
+		RETURN 1
+	ENDIF
+	can%=1
+	IF jn@->lockedbysignal@<>NULL OR jn@->lockedbytrain%<>0
+		can%=0
+	ENDIF
+	IF jn@->pair@<>NULL
+		pair@=jn@->pair@
+		IF pair@->lockedbysignal@<>NULL OR pair@->lockedbytrain%<>0
+			can%=0
+		ENDIF
+	ENDIF
+	RETURN can%
+ENDP
+
+PROC setjunctiondir:(<junction*>jn@,tgt%)
+	LOCAL <junction*>pair@, pair_tgt%
+	IF jn@->tgt_dir%=tgt%
+		RETURN
+	ENDIF
+
+	jn@->tgt_dir%=tgt%
+	activatejunction:(jn@)
+	drawjunction:(jn@,1)
+	
+	IF jn@->pair@<>NULL
+		IF jn@->pair_asym%=0
+			pair_tgt%=tgt%
+		ELSEIF tgt%=JN_DIR_NOR
+			pair_tgt%=JN_DIR_ALT
+		ELSE
+			pair_tgt%=JN_DIR_NOR
+		ENDIF
+			
+		pair@=jn@->pair@
+		pair@->tgt_dir%=pair_tgt%
+		activatejunction:(pair@)
+		drawjunction:(pair@,1)
+	ENDIF
+ENDP

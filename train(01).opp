@@ -1,0 +1,211 @@
+PROC createtrain:(name$,dir%,length%)
+	LOCAL <train*>t@
+	// Reserveer geheugen
+	t@=ALLOC(SIZEOF(train))
+	t@->circuitaddrlist@=createlist:
+	t@->circuitposlist@=createlist:
+	// Voeg variabelen toe
+	t@->name$=name$
+	t@->dir%=dir%
+	t@->length%=length%
+	t@->sigspeed%=NULL
+	t@->timetable@=NULL
+	
+	t@->mode%=TMODE_DRIVE
+	t@->waittime=0
+	
+//	// Voeg toe aan trainlist VERPLAATST NAAR ENTERTRAIN
+//	trainlist@=addptrlist:(trainlist@,t@)
+	RETURN t@
+ENDP
+
+PROC entertrain:(<train*>t@,<circuit*>c@)
+	LOCAL dir%, length%
+	IF c@->state%=STATE_BLOCKED OR (c@->state%=STATE_RESERVED AND c@->workingdir%<>t@->dir%)
+		gIPRINT "Bad spawn"
+		RETURN
+	ENDIF
+	// Plaats trein
+	entercircuit:(c@)
+	t@->circuitaddrlist@=insertptrlist:(t@->circuitaddrlist@,c@,0)
+	length%=c@->length%
+	t@->circuitposlist@=insertfloatlist:(t@->circuitposlist@,length%,0)
+	// Berth instellen moet door aanroepende functie
+	// worden gedaan! Ivm bijvoorbeeld opgesteld materieel enzo
+	// Voeg toe aan lijst actieve treinen
+	trainlist@=addptrlist:(trainlist@,t@)
+ENDP
+
+PROC updatetrain:(<train*>t@)
+	LOCAL speed%, ptr@, dist%, <circuit*>circ@
+	LOCAL <signal*>s@, dir%, i%, num%
+	LOCAL <platform*>p@,locname$(255),platfname$(255)
+	LOCAL subname$(255),subdir%
+	LOCAL <timetable*>ttb@, ttline%, acty%
+	LOCAL positie
+	// Kijk of trein uberhaupt in beeld is
+	num%=PEEKW(t@->circuitaddrlist@)
+	IF num%<1
+		RETURN
+	ENDIF
+	
+	// Bepaal snelheid
+	ptr@=t@->circuitposlist@
+	dist%=INT(PEEKF(ptr@+2)) // Afstand voorste deel tot grens circuit
+	ptr@=t@->circuitaddrlist@
+	circ@=PEEKL(ptr@+2) // Adres voorste circuit
+	IF PEEKW(circ@)=TYPE_CIRCUIT
+		speed%=circ@->speedlim%
+		dir%=t@->dir%
+		s@=circ@->signal@(dir%)
+		IF s@<>NULL AND s@->aspect%=SIG_ASPECT_RED AND dist%<20 // Stoppen voor rood
+			speed%=0
+		ENDIF
+		p@=circ@->platform@
+		ttb@=t@->timetable@
+		IF p@<>NULL AND ttb@<>NULL AND dist%<20
+			// langs perron en trein heeft timetable
+			// Staat perron in timetable?
+			locname$=p@->locname$
+			ttline%=ttfindlocation:(ttb@,locname$)
+			IF ttline%<>-1
+				// Locatie staat in timetable
+				// Klopt subperron?
+				IF (p@->subname$="") OR (UPPER$(PEEK$(ttb@->sublist@+2+256*ttline%))=UPPER$(p@->subname$)) OR ((p@->subdir%=DIR_BOTH OR p@->subdir%=t@->dir%) AND s@->aspect%=SIG_ASPECT_RED) OR (p@->subdir% <> t@->dir% AND p@->subdir%<>DIR_BOTH)
+					acty%=PEEKW(ttb@->actlist@+2+2*ttline%)
+					IF acty%=ACTY_STOP
+						// Stel wachttijd in
+						t@->waittime=MAX( PEEKL(ttb@->deplist@+2+4*ttline%)-time+RND*TIME_DEPART, TIME_MIN_WAIT )
+						printmessage:("Trein "+t@->name$+" arrival @ "+locname$+" TT line "+NUM$(ttline%,4),"DBG")
+					ELSEIF acty%=ACTY_REVERSE
+						gIPRINT "Reverse "+t@->name$
+						// Keer trein om
+						reversetrain:(t@)
+						// Stel wachttijd in
+						t@->waittime=MAX( PEEKL(ttb@->deplist@+2+4*ttline%)-time+RND*TIME_DEPART, TIME_MIN_WAIT )
+						printmessage:("Trein "+t@->name$+" reversed @ "+locname$+" TT line "+NUM$(ttline%,4),"DBG")
+					ENDIF
+					// uitgevoerd, wis regel
+					ttclearline:(ttb@,ttline%)
+				ENDIF //subperron klopt
+			ENDIF // in timetable
+		ENDIF // trein met ttb langs perron
+	ELSE
+		speed%=PEEKW(circ@+OFFSETOF(junction,speedlim%))
+	ENDIF
+	IF t@->sigspeed%<>NULL AND t@->sigspeed%<speed%
+		speed%=t@->sigspeed%
+	ENDIF
+	IF t@->waittime > 0
+		speed%=0
+		t@->waittime=t@->waittime-delta*PEEKW(trainlist@)
+	ENDIF
+	//gIPRINT GEN$(speed%,3)
+	
+	// Verplaats trein
+	num%=PEEKW(t@->circuitposlist@)
+	i%=0
+	WHILE i%<num%
+		positie=PEEKF(t@->circuitposlist@+2+8*i%)
+		positie-=speed%/3.6*delta*PEEKW(trainlist@)
+		IF positie < -t@->length%
+			// trein verlaat circuit
+			circ@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+			leavecircuit:(circ@)
+			t@->circuitposlist@=removefloatfromlist:(t@->circuitposlist@,i%)
+			t@->circuitaddrlist@=removeptrfromlist:(t@->circuitaddrlist@,i%)
+			num%-=1
+		ELSE
+			POKEF t@->circuitposlist@+2+8*i%, positie
+			i%+=1
+		ENDIF
+	ENDWH
+	// Kijk of trein nieuw circuit binnenrijdt
+	IF PEEKF(t@->circuitposlist@+2)<0
+		// Nieuw circuit
+		// Kijk eerst naar sein
+		circ@=PEEKL(t@->circuitaddrlist@+2)
+		s@=circ@->signal@(dir%)
+		IF s@<>NULL AND PEEKW(circ@)=TYPE_CIRCUIT
+			//printmessage:("Passeer sein","DBG")
+			//printmessage:("Aspect "+GEN$(s@->aspect%,5),"DBG")
+			IF s@->aspect%=SIG_ASPECT_YELLOW OR s@->aspect%=SIG_ASPECT_SHUNT
+				t@->sigspeed%=SPEED_CAUTION
+				//printmessage:("Caution","DBG")
+			ELSE
+				t@->sigspeed%=NULL
+			ENDIF
+		ENDIF
+		// circuits
+		positie=-PEEKF(t@->circuitposlist@+2)
+		dist%=0
+//		circ@=PEEKL(t@->circuitaddrlist@+2) staat bij sein
+		WHILE dist%<positie
+			// Voeg nieuw circuit toe
+			circ@=getnextcircuit:(circ@,t@->dir%,NULL)
+			IF circ@=NULL
+				// Einde rails (portaal)
+				BREAK
+			ENDIF
+			IF PEEKW(circ@)=TYPE_CIRCUIT
+				dist%+=circ@->length%
+			ELSE
+				dist%+=PEEKW(circ@+OFFSETOF(junction,length%))
+			ENDIF
+			t@->circuitaddrlist@=insertptrlist:(t@->circuitaddrlist@,circ@,0)
+			t@->circuitposlist@=insertfloatlist:(t@->circuitposlist@,dist%-positie,0)
+			entercircuit:(circ@)
+		ENDWH
+	ENDIF
+	// gIPRINT GEN$(PEEKF(t@->circuitposlist@+2),10)
+ENDP
+
+PROC updatetrains:
+	LOCAL <train*>t@, dbg$(255)
+	IF PEEKW(trainlist@)=0
+		RETURN
+	ENDIF
+	IF cur_train% >= PEEKW(trainlist@)
+		cur_train%=0
+	ENDIF
+	t@=PEEKL(trainlist@+2+4*cur_train%)
+	updatetrain:(t@)
+	cur_train%+=1
+ENDP
+
+PROC reversetrain:(<train*>t@)
+	LOCAL newaddrlist@, newposlist@
+	LOCAL <circuit*>c@, i%
+	
+	// Keer geladen circuits om
+	newaddrlist@=createlist:
+	newposlist@=createlist:
+	i%=PEEKW(t@->circuitaddrlist@)-1
+	WHILE i%>=0
+		c@=PEEKL(t@->circuitaddrlist@+2+4*i%)
+		newaddrlist@=addptrlist:(newaddrlist@,c@)
+		newposlist@=addfloatlist:(newposlist@,c@->length%-PEEKF(t@->circuitposlist@+2+8*i%))
+		i%-=1
+	ENDWH
+	
+	// Update trein
+	t@->dir%=oppositedir:(t@->dir%)
+	FREEALLOC t@->circuitaddrlist@
+	FREEALLOC t@->circuitposlist@
+	t@->circuitaddrlist@=newaddrlist@
+	t@->circuitposlist@=newposlist@
+ENDP
+
+PROC gettrainbyname:(name$)
+	LOCAL num%,i%,<train*>t@
+	num%=PEEKW(trainlist@)
+	i%=0
+	WHILE i%<num%
+		t@=PEEKL(trainlist@+2+4*i%)
+		IF t@->name$=name$
+			RETURN t@
+		ENDIF
+		i%+=1
+	ENDWH
+	RETURN NULL
+ENDP

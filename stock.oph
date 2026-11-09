@@ -1,0 +1,18 @@
+STRUCT stock
+	name$(255)
+	length
+	weight
+	power
+	maxte
+	maxspeed%
+ENDS
+
+STRUCT consist
+	numlist@
+	stocklist@
+	length
+	weight
+	power
+	maxte
+	maxspeed%
+ENDS

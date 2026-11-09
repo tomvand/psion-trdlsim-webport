@@ -1,0 +1,4 @@
+STRUCT s_telephone
+	callerlist@ // ptrlijst met adres oproepende trein
+	functionlist@ // strlijst met naam functie voor oproep
+ENDS

@@ -1,0 +1,8 @@
+STRUCT s_console
+	curmsg$(255)
+	interpreter$(255)	// Functie om verdere info
+										// te verwerken
+	temp$(5,255)			// Tijdelijke opslagruimte voor
+										// andere interpreters
+	tempnum%(5)				// idem
+ENDS

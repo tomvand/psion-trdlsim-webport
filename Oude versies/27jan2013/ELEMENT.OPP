@@ -1,0 +1,44 @@
+PROC addelementtocircuit:(<circuit*>circ@,x%,y%,sprite%)
+	LOCAL <element*>addr@
+	addr@=ALLOC(SIZEOF(element))
+	
+	addr@->x%=x%
+	addr@->y%=y%
+	addr@->sprite%=sprite%
+	
+	circ@->elementlist@=addptrlist:(circ@->elementlist@,addr@)
+ENDP
+
+PROC circuitupdateelements:(<circuit*>circ@)
+	LOCAL i%, num%, <element*>el@
+	gUSE panel_window%
+	num%=PEEKW(circ@->elementlist@)
+	WHILE i%<num%
+		el@=PEEKL(circ@->elementlist@+2+4*i%)
+		gAT TILE_WIDTH*el@->x%,TILE_HEIGHT*el@->y%
+		gCOPY bmp_element%, TILE_WIDTH*el@->sprite%, TILE_HEIGHT*circ@->state%, TILE_WIDTH, TILE_HEIGHT, 3
+		i%+=1
+	ENDWH
+ENDP
+
+PROC drawtext4x8:(text$,x%,y%,align%,style%)
+	LOCAL i%,num%
+	num%=LEN(text$)
+	IF align%=TEXT_ALIGN_LEFT
+		gAT x%*TILE_WIDTH,y%*TILE_HEIGHT
+	ELSEIF align%=TEXT_ALIGN_RIGHT
+		gAT (x%-num%+1)*TILE_WIDTH,y%*TILE_HEIGHT
+	ELSE
+		gAT (x%-num%/2.0+0.5)*TILE_WIDTH,y%*TILE_HEIGHT
+	ENDIF
+	WHILE i%<num%
+		gCOPY bmp_text4x8%,(ASC(MID$(text$,i%+1,1))-32)*TILE_WIDTH,style%*TILE_HEIGHT,TILE_WIDTH,TILE_HEIGHT,3
+		gMOVE TILE_WIDTH,0
+		i%+=1
+	ENDWH
+ENDP
+
+PROC drawsymbol:(x%,y%,symbol%)
+	gAT x%*TILE_WIDTH, y%*TILE_HEIGHT
+	gCOPY bmp_symbol%,symbol%*TILE_WIDTH,0,TILE_WIDTH,TILE_HEIGHT,3
+ENDP

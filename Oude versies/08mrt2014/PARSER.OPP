@@ -1,0 +1,982 @@
+PROC openpanel:
+	LOCAL file$(255), k%, choice%
+	LOCAL temp$(255),txt$(255), i%
+	LOCAL ttpath$(32,255)
+	LOCAL starttime&
+	LOCAL ret%,file%
+	
+	// file$="*.pnl"
+	file$="D:\programmas\TRDLsim\PANEL\*.pnl"
+	dINIT "Load panel...",8
+	dFILE file$,"File,Folder,Disk",8+128
+	dBUTTONS "OK",13+512,"Cancel",-27
+	k%=DIALOG
+	
+	IF k%=0
+		STOP
+	ENDIF
+	
+	file$=LEFT$(file$,LEN(file$)-4)
+	
+	// Generate route path
+	// trim for '\'
+	PanelDir$=file$
+	WHILE NOT(RIGHT$(PanelDir$,1)="\")
+		PanelDir$=LEFT$(PanelDir$,LEN(PanelDir$)-1)
+	ENDWH
+	fRoute$=PanelDir$+"route\"
+	
+	// Zoek beschikbare timetables
+	temp$=DIR$(PanelDir$+"timetable\")
+	txt$=""
+	i%=0
+	WHILE temp$ <> "" AND i%<32
+		ttpath$(i%+1)=temp$
+		temp$=RIGHT$(temp$,LEN(temp$)-LEN(PanelDir$+"timetable\"))
+		txt$+=temp$+","
+		
+		temp$=DIR$("")
+		i%+=1
+	ENDWH
+	txt$=LEFT$(txt$,LEN(txt$)-1)
+	
+	starttime&=11.5*3600
+	
+	dINIT "Select timetable...",8
+	dCHOICE choice%,"Timetable",txt$
+	dCHOICE dayofwk%,"Day","Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,Special"
+	dTIME starttime&,"Start time",8,0,86399
+	dBUTTONS "OK",13+512,"Cancel",-27
+	k%=DIALOG
+	
+	ttDir$=ttpath$(choice%)
+	time=starttime&
+	
+	IF k%=0
+		STOP
+	ENDIF
+	
+	gUSE panel_window%
+	gVISIBLE OFF
+	BUSY "Loading panel...",3
+	
+	// Selecteer goede parser
+	ret%=IOOPEN(file%,file$+".pnl",$0000 OR $0020 OR $0400)
+	ret%=IOREAD(file%,ADDR(txt$)+1,255)
+	POKEB ADDR(txt$),ret%
+	ret%=IOCLOSE(file%)
+	IF UPPER$(txt$)="TRDLSIM V0.2"
+		// v0.2 versie
+		parsepanel_v02:(file$)
+	ELSE
+		// v0.1 versie
+		parsepanel_v01:(file$)
+	ENDIF
+	
+	linkallobjects:
+	BUSY OFF
+	gVISIBLE ON
+ENDP
+
+PROC parsepanel_v02:(file$)
+	// File variables
+	LOCAL ret%, file%
+	// Line variables
+	LOCAL txt$(255), arg$(255), command$(255)
+	// Object variabelen
+	LOCAL lasttype%
+	LOCAL <circuit*>c@,<junction*>j@,<signal*>s@
+	// Tijdelijke variabelen
+	LOCAL x%,y%
+	LOCAL locname$(255),platfname$(255),subname$(255), subdir%
+	LOCAL msg$(255), align%, style%
+	// Misc variables
+	LOCAL offsetX%,offsetY%
+	LOCAL line_number%
+	LOCAL errors%
+	
+	// Initialising
+	offsetX%=0
+	offsetY%=0
+	gUSE panel_window%
+	ONERR parseerr::
+
+	ret%=IOOPEN(file%,file$+".pnl",$0000 OR $0020 OR $0400)
+	line_number%=1
+	errors%=0
+	
+	PRINT "Loading panel..."
+	
+	// Read file
+	DO
+		//gIPRINT "Line "+NUM$(line_number%,4)
+		// Read line
+		ret%=IOREAD(file%,ADDR(txt$)+1,255)
+		IF ret%<0
+			BREAK
+		ENDIF
+		POKEB ADDR(txt$),ret%
+		IF txt$=""
+			CONTINUE
+		ENDIF
+//		PRINT txt$
+		// Trim line
+		WHILE LEFT$(txt$,1)=" " OR LEFT$(txt$,1)=CHR$(9)
+			txt$=RIGHT$(txt$,LEN(txt$)-1)
+		ENDWH
+		WHILE RIGHT$(txt$,1)=" " OR RIGHT$(txt$,1)=CHR$(9)
+			txt$=LEFT$(txt$,LEN(txt$)-1)
+		ENDWH
+		// Read command
+		x%=LOC(txt$," ")
+		IF x%<>0
+			command$=UPPER$(LEFT$(txt$,x%-1))
+			txt$=RIGHT$(txt$,LEN(txt$)-x%)
+		ELSE
+			command$=txt$
+			txt$=""
+		ENDIF
+		
+		// Parse line
+		IF command$="SIZE"
+			// Nieuwe bmp met gegeven maten
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)
+			gSETWIN 0,0,x%*TILE_WIDTH,y%*TILE_HEIGHT
+			//
+			lasttype%=TYPE_NONE
+			
+		ELSEIF command$="CIRCUIT"
+			// Nieuw circuit
+			c@=createcircuit:(txt$,"","",100,40)
+			lasttype%=TYPE_CIRCUIT
+			
+		ELSEIF command$="UP" OR command$="U"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: UP command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				c@->connect_name$(DIR_UP)=txt$
+			ENDIF
+			
+		ELSEIF command$="DN" OR command$="D" OR command$="DOWN"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: DN command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				c@->connect_name$(DIR_DN)=txt$
+			ENDIF
+			
+		ELSEIF command$="LEN" OR command$="LENGTH"
+			IF lasttype%=TYPE_CIRCUIT
+				c@->length%=VAL(txt$)
+			ELSEIF lasttype%=TYPE_JUNCTION
+				j@->length%=VAL(txt$)
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: LENGTH command without circuit or junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="LIM" OR command$="LIMIT" OR command$="SPEEDLIM" OR command$="SPEEDLIMIT"
+			IF lasttype%=TYPE_CIRCUIT
+				c@->speedlim%=VAL(txt$)
+			ELSEIF lasttype%=TYPE_JUNCTION
+				j@->speedlim%=VAL(txt$)
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: LIMIT command without circuit or junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="DIRCHANGE"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: DIRCHANGE command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				c@->dirchange%=1
+			ENDIF
+			
+		ELSEIF command$="DIRLOCK"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: DIRLOCK command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				c@->dirlock_name$=txt$
+			ENDIF
+			
+		ELSEIF command$="ELEMENT" OR command$="EL" OR command$="E"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: ELEMENT command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				x%=VAL(arg$)+offsetX%
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				y%=VAL(arg$)+offsetY%
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				addelementtocircuit:(c@,x%,y%,VAL(arg$))
+			ENDIF
+			
+		ELSEIF command$="PLATFORM"
+			IF lasttype%<>TYPE_CIRCUIT
+				PRINT CHR$(7)
+				PRINT "Invalid: PLATFORM command without circuit!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				getnextargument:(ADDR(txt$),ADDR(locname$))
+				getnextargument:(ADDR(txt$),ADDR(platfname$))
+				getnextargument:(ADDR(txt$),ADDR(subname$))
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				IF UPPER$(arg$)="D" OR UPPER$(arg$)="DN" OR UPPER$(arg$)="DOWN"
+					subdir%=DIR_DN
+				ELSEIF UPPER$(arg$)="U" OR UPPER$(arg$)="UP"
+					subdir%=DIR_UP
+				ELSEIF UPPER$(arg$)="B" OR UPPER$(arg$)="BOTH"
+					subdir%=DIR_BOTH
+				ELSE
+					subdir%=DIR_NONE
+				ENDIF
+				createplatform:(locname$,platfname$,subname$,subdir%,c@)
+			ENDIF
+			
+		ELSEIF command$="JUNCTION"
+			j@=createjunction:(txt$,"","","",DIR_UP,50,40,JN_DIR_NOR,0.2,-1,-1,0,"")
+			lasttype%=TYPE_JUNCTION
+			
+		ELSEIF command$="BASE"
+			IF lasttype%<>TYPE_JUNCTION
+				PRINT CHR$(7)
+				PRINT "Invalid: BASE command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				j@->connect_name$(JN_DIR_BASE)=txt$
+			ENDIF
+			
+		ELSEIF command$="NOR"
+			IF lasttype%<>TYPE_JUNCTION
+				PRINT CHR$(7)
+				PRINT "Invalid: NOR command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				j@->connect_name$(JN_DIR_NOR)=txt$
+			ENDIF
+			
+		ELSEIF command$="ALT"
+			IF lasttype%<>TYPE_JUNCTION
+				PRINT CHR$(7)
+				PRINT "Invalid: ALT command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				j@->connect_name$(JN_DIR_ALT)=txt$
+			ENDIF
+			
+		ELSEIF command$="BASEDIR"
+			IF lasttype%<>TYPE_JUNCTION
+				PRINT CHR$(7)
+				PRINT "Invalid: BASEDIR command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				IF UPPER$(txt$)="U" OR UPPER$(txt$)="UP"
+					j@->basedir%=DIR_UP
+				ELSEIF UPPER$(txt$)="D" OR UPPER$(txt$)="DN" OR UPPER$(txt$)="DOWN"
+					j@->basedir%=DIR_DN
+				ELSE
+					PRINT CHR$(7)
+					PRINT txt$+" is not a valid direction!"
+					errors%+=1
+				ENDIF
+			ENDIF
+			
+		ELSEIF command$="SPEED"
+			IF lasttype%<>TYPE_JUNCTION
+				PRINT CHR$(7)
+				PRINT "Invalid: SPEED command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				IF VAL(txt$)<>0
+					j@->dirspeed=1.0/VAL(txt$)
+				ELSE
+					j@->dirspeed=100
+				ENDIF
+			ENDIF
+		
+		ELSEIF command$="POS" OR command$="POSITION"
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			IF lasttype%=TYPE_JUNCTION
+				j@->x%=x%
+				j@->y%=y%
+			ELSEIF lasttype%=TYPE_SIGNAL
+				s@->x%=x%
+				s@->y%=y%
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: POS command without junction or signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="SPRITE"
+			IF lasttype%=TYPE_JUNCTION
+				j@->sprite%=VAL(txt$)
+			ELSEIF lasttype%=TYPE_SIGNAL
+				s@->sprite%=VAL(txt$)
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: SPRITE command without junction or signal"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="PAIR"
+			IF lasttype%=TYPE_JUNCTION
+				j@->pair_name$=txt$
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: PAIR command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+
+		ELSEIF command$="SINGLESLIP"
+			IF lasttype%=TYPE_JUNCTION
+				j@->slip_name$=txt$
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: SINGLESLIP command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="PAIR_ASYM"
+			IF lasttype%=TYPE_JUNCTION
+				j@->pair_asym%=1
+			ELSE
+				PRINT CHR$(7)
+				PRINT "Invalid: PAIR_ASYM command without junction!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ENDIF
+			
+		ELSEIF command$="SIGNAL"
+			s@=createsignal:(txt$,DIR_UP,c@->name$,SIG_TYPE_AUTO,-1,-1,0,-1,-1,TEXT_ALIGN_LEFT)
+			lasttype%=TYPE_SIGNAL
+			
+		ELSEIF command$="DIR" OR command$="DIRECTION"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: DIR command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				IF UPPER$(txt$)="U" OR UPPER$(txt$)="UP"
+					s@->dir%=DIR_UP
+				ELSEIF UPPER$(txt$)="D" OR UPPER$(txt$)="DN" OR UPPER$(txt$)="DOWN"
+					s@->dir%=DIR_DN
+				ELSE
+					PRINT CHR$(7)
+					PRINT txt$+" is not a valid direction!"
+					PRINT "   '"+command$+" "+txt$+"'"
+					errors%+=1
+				ENDIF
+			ENDIF
+			
+		ELSEIF command$="TYPE"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: TYPE command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				IF UPPER$(txt$)="A" OR UPPER$(txt$)="AUT" OR UPPER$(txt$)="AUTO"
+					s@->type%=SIG_TYPE_AUTO
+					s@->state%=SIG_STATE_ACTIVE
+				ELSEIF UPPER$(txt$)="M" OR UPPER$(txt$)="MAN" OR UPPER$(txt$)="MANUAL"
+					s@->type%=SIG_TYPE_MAN
+					s@->state%=SIG_STATE_OFF
+				ELSE
+					PRINT CHR$(7)
+					PRINT txt$+" is not a valid signal type!"
+					PRINT "   '"+command$+" "+txt$+"'"
+					errors%+=1
+				ENDIF
+			ENDIF
+			
+		ELSEIF command$="LINK"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: LINK command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->link_name$=txt$
+			ENDIF
+		
+		ELSEIF command$="BERTH"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: BERTH command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				s@->berthx%=VAL(arg$)+offsetX%
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				s@->berthy%=VAL(arg$)+offsetY%
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+					s@->berthalign%=TEXT_ALIGN_LEFT
+				ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+					s@->berthalign%=TEXT_ALIGN_RIGHT
+				ELSE
+					PRINT CHR$(7)
+					PRINT txt$+" is not a valid alignment!"
+					PRINT "   '"+command$+" "+txt$+"'"
+					errors%+=1
+				ENDIF
+			ENDIF
+			
+		ELSEIF command$="BERTHNAME"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: BERTHNAME command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				s@->berthgroup$=arg$
+				getnextargument:(ADDR(txt$),ADDR(arg$))
+				s@->berthname$=arg$
+			ENDIF
+
+		ELSEIF command$="ROUTE"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: ROUTE command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->route$=UPPER$(txt$)
+			ENDIF
+			
+		ELSEIF command$="ROUTE_THROUGH"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: ROUTE_THROUGH command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->route_through%=1
+			ENDIF
+			
+		ELSEIF command$="ROUTE_UNPROTECTED"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: ROUTE_UNPROTECTED command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->route_unprotected%=1
+			ENDIF
+			
+		ELSEIF command$="ROUTE_AUTO"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: ROUTE_AUTO command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->route_auto%=1
+			ENDIF
+			
+		ELSEIF command$="BUFFER"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: BUFFER command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->type%=SIG_TYPE_BUFFER
+			ENDIF
+			
+		ELSEIF command$="PORTAL"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: PORTAL command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->type%=SIG_TYPE_PORTAL
+			ENDIF
+			
+		ELSEIF command$="UNPROTECTED"
+			IF lasttype%<>TYPE_SIGNAL
+				PRINT CHR$(7)
+				PRINT "Invalid: UNPROTECTED command without signal!"
+				PRINT "   '"+command$+" "+txt$+"'"
+				errors%+=1
+			ELSE
+				s@->type%=SIG_TYPE_UNPROTECTED
+			ENDIF
+			
+		ELSEIF command$="SYMBOL"
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			drawsymbol:(x%,y%,VAL(arg$))
+			
+		ELSEIF command$="TEXT"
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(msg$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				align%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				align%=TEXT_ALIGN_RIGHT
+			ELSE
+				align%=TEXT_ALIGN_CENTER
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="I" OR UPPER$(arg$)="INV" OR UPPER$(arg$)="INVERTED"
+				style%=TEXT_STYLE_INVERTED
+			ELSE
+				style%=TEXT_STYLE_NORMAL
+			ENDIF
+			drawtext4x8:(msg$,x%,y%,align%,style%)
+			
+		ELSEIF command$="OFFSET"
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			offsetX%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			offsetY%=VAL(arg$)
+			
+		ELSEIF LEFT$(command$,1)="!"
+			// print comment
+			PRINT RIGHT$(UPPER$(command$+" "+txt$),LEN(command$+txt$))
+
+		ELSEIF LEFT$(command$,1)=";" OR command$="TRDLSIM"
+			// ignore
+		
+		ELSE
+			// Unknown, warning
+			PRINT "Warning: unknown command!"
+			PRINT "   '"+command$+" "+txt$+"'"
+			errors%+=1
+		
+		ENDIF //commands
+		
+		line_number%+=1
+	UNTIL 0
+	
+	// End of file
+	ONERR OFF
+	IF ret%<>-36
+		// error
+		gAT 0,0
+		gPRINT "ERROR "+GEN$(ret%,10)
+		PRINT "ERROR "+GEN$(ret%,10)
+		GET
+		STOP
+	ENDIF
+	ret%=IOCLOSE(file%)
+	
+	IF errors%<>0
+		PRINT "There were errors"
+		PRINT "Press a key to continue..."
+		GET
+	ENDIF
+	
+	RETURN
+	
+parseerr::
+	ONERR OFF
+	PRINT CHR$(7)
+	PRINT "Parse error!"
+	PRINT txt$
+	PRINT ERR$(ERR)
+	PRINT ERRX$
+	GET
+	STOP
+ENDP
+
+PROC parsepanel_v01:(file$)
+	LOCAL file%, ret%, txt$(255), arg$(255)
+	LOCAL name$(255),up$(255),dn$(255),len%,lim%
+	LOCAL x%,y%,sprite%
+	LOCAL base$(255), nor$(255), alt$(255), basedir$(255), direction$(255), speed
+	LOCAL block$(255), type%, berthx%, berthy%, berthalign%
+	LOCAL locname$(255),platfname$(255),subname$(255),subdir%
+	LOCAL style%
+	LOCAL line%
+	LOCAL <circuit*>lastcircuit@
+	LOCAL line$(255)
+	LOCAL offsetX%,offsetY%
+	
+	line%=1
+	ret%=IOOPEN(file%,file$+".pnl",$0000 OR $0020 OR $0400)
+
+	offsetX%=0
+	offsetY%=0
+	
+	gUSE panel_window%
+	
+	ONERR parseerr::	
+	DO
+		ret%=IOREAD(file%,ADDR(txt$)+1,255)
+		IF ret%<0
+			BREAK
+		ELSE
+			POKEB ADDR(txt$),ret%
+		ENDIF
+		
+		line$=txt$
+		
+		// Trim line
+		WHILE LEFT$(txt$,1)=" " OR LEFT$(txt$,1)=CHR$(9)
+			txt$=RIGHT$(txt$,LEN(txt$)-1)
+		ENDWH
+		
+		// Parse line
+		IF LEN(txt$)=0
+			// lege string
+			// PRINT " "
+		ELSEIF LEFT$(txt$,1)="!"
+//			PRINT RIGHT$(txt$,LEN(txt$)-1)
+			gUPDATE
+		ELSEIF LEFT$(txt$,5)="SIZE "
+			// Nieuwe bmp met gegeven maten
+			txt$=RIGHT$(txt$,LEN(txt$)-8)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)
+			gSETWIN 0,0,x%*TILE_WIDTH,y%*TILE_HEIGHT
+		ELSEIF UPPER$(LEFT$(txt$,8))="CIRCUIT "
+			// Circuit
+			txt$=RIGHT$(txt$,LEN(txt$)-8)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(up$))
+			getnextargument:(ADDR(txt$),ADDR(dn$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			len%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			lim%=VAL(arg$)
+			lastcircuit@=createcircuit:(name$,up$,dn$,len%,lim%)
+			// PRINT "CIRCUIT "+name$+", "+up$+", "+dn$+", "+GEN$(len%,10)+", "+GEN$(lim%,10)+"... OK"
+		ELSEIF UPPER$(LEFT$(txt$,9))="DIRCHANGE"
+			// Circuit verandert richting van trein
+			lastcircuit@->dirchange%=1
+		ELSEIF UPPER$(LEFT$(txt$,8))="ELEMENT "
+			// Element
+			txt$=RIGHT$(txt$,LEN(txt$)-8)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			sprite%=VAL(arg$)
+			addelementtocircuit:(lastcircuit@,x%,y%,sprite%)
+			// PRINT " ELEMENT "+lastcircuit@->name$+", "+GEN$(x%,10)+", "+GEN$(y%,10)+", "+GEN$(sprite%,10)
+		ELSEIF UPPER$(LEFT$(txt$,9))="PLATFORM "
+			// Platform
+			txt$=RIGHT$(txt$,LEN(txt$)-8)
+			getnextargument:(ADDR(txt$),ADDR(locname$))
+			getnextargument:(ADDR(txt$),ADDR(platfname$))
+			getnextargument:(ADDR(txt$),ADDR(subname$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="D" OR UPPER$(arg$)="DN" OR UPPER$(arg$)="DOWN"
+				subdir%=DIR_DN
+			ELSEIF UPPER$(arg$)="U" OR UPPER$(arg$)="UP"
+				subdir%=DIR_UP
+			ELSEIF UPPER$(arg$)="B" OR UPPER$(arg$)="BOTH"
+				subdir%=DIR_BOTH
+			ELSE
+				subdir%=DIR_NONE
+			ENDIF
+			createplatform:(locname$,platfname$,subname$,subdir%,lastcircuit@)
+		ELSEIF UPPER$(LEFT$(txt$,9))="JUNCTION "
+			// Junction
+			txt$=RIGHT$(txt$,LEN(txt$)-9)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(base$))
+			getnextargument:(ADDR(txt$),ADDR(nor$))
+			getnextargument:(ADDR(txt$),ADDR(alt$))
+			getnextargument:(ADDR(txt$),ADDR(basedir$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			len%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			lim%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			speed=VAL(arg$)
+			IF speed=0
+				speed=100
+			ELSE
+				speed=(1.0/speed)*(0.9+0.2*RND)
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(direction$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			sprite%=VAL(arg$)
+			IF UPPER$(basedir$)="D" OR UPPER$(basedir$)="DN" OR UPPER$(basedir$)="DOWN"
+				basedir$=GEN$(DIR_DN,10)
+			ELSEIF UPPER$(basedir$)="U" OR UPPER$(basedir$)="UP"
+				basedir$=GEN$(DIR_UP,10)
+			ENDIF
+			IF UPPER$(direction$)="N" OR UPPER$(direction$)="NOR" OR UPPER$(direction$)="NORMAL"
+				direction$=GEN$(JN_DIR_NOR,10)
+			ELSEIF UPPER$(direction$)="A" OR UPPER$(direction$)="ALT"
+				direction$=GEN$(JN_DIR_ALT,10)
+			ENDIF
+			createjunction:(name$,base$,nor$,alt$,VAL(basedir$),len%,lim%,VAL(direction$),speed,x%,y%,sprite%,"")
+		ELSEIF UPPER$(LEFT$(txt$,7))="SIGNAL "
+			// Signal
+			txt$=RIGHT$(txt$,LEN(txt$)-7)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(basedir$))
+			IF UPPER$(basedir$)="D" OR UPPER$(basedir$)="DN" OR UPPER$(basedir$)="DOWN"
+				basedir$=GEN$(DIR_DN,10)
+			ELSEIF UPPER$(basedir$)="U" OR UPPER$(basedir$)="UP"
+				basedir$=GEN$(DIR_UP,10)
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(block$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="MAN" OR UPPER$(arg$)="M"
+				type%=SIG_TYPE_MAN		
+			ELSE
+				type%=SIG_TYPE_AUTO		
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			sprite%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthx%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthy%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				berthalign%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				berthalign%=TEXT_ALIGN_RIGHT
+			ELSE
+				berthalign%=TEXT_ALIGN_CENTER
+			ENDIF
+			createsignal:(name$,VAL(basedir$),block$,type%,x%,y%,sprite%,berthx%,berthy%,berthalign%)
+		ELSEIF UPPER$(LEFT$(txt$,7))="BUFFER "
+			// dir, block$, berthx berthy berthalign
+			txt$=RIGHT$(txt$,LEN(txt$)-7)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(basedir$))
+			IF UPPER$(basedir$)="D" OR UPPER$(basedir$)="DN" OR UPPER$(basedir$)="DOWN"
+				basedir$=GEN$(DIR_DN,10)
+			ELSEIF UPPER$(basedir$)="U" OR UPPER$(basedir$)="UP"
+				basedir$=GEN$(DIR_UP,10)
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(block$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthx%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthy%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				berthalign%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				berthalign%=TEXT_ALIGN_RIGHT
+			ELSE
+				berthalign%=TEXT_ALIGN_CENTER
+			ENDIF
+			createsignal:(name$,VAL(basedir$),block$,SIG_TYPE_BUFFER,-1,-1,0,berthx%,berthy%,berthalign%)
+		ELSEIF UPPER$(LEFT$(txt$,7))="PORTAL "
+			// dir, block$, berthx berthy berthalign
+			txt$=RIGHT$(txt$,LEN(txt$)-7)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(basedir$))
+			IF UPPER$(basedir$)="D" OR UPPER$(basedir$)="DN" OR UPPER$(basedir$)="DOWN"
+				basedir$=GEN$(DIR_DN,10)
+			ELSEIF UPPER$(basedir$)="U" OR UPPER$(basedir$)="UP"
+				basedir$=GEN$(DIR_UP,10)
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(block$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthx%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthy%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				berthalign%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				berthalign%=TEXT_ALIGN_RIGHT
+			ELSE
+				berthalign%=TEXT_ALIGN_CENTER
+			ENDIF
+			createsignal:(name$,VAL(basedir$),block$,SIG_TYPE_PORTAL,-1,-1,0,berthx%,berthy%,berthalign%)
+		ELSEIF UPPER$(LEFT$(txt$,12))="UNPROTECTED "
+			// dir, block$, berthx berthy berthalign
+			txt$=RIGHT$(txt$,LEN(txt$)-12)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(basedir$))
+			IF UPPER$(basedir$)="D" OR UPPER$(basedir$)="DN" OR UPPER$(basedir$)="DOWN"
+				basedir$=GEN$(DIR_DN,10)
+			ELSEIF UPPER$(basedir$)="U" OR UPPER$(basedir$)="UP"
+				basedir$=GEN$(DIR_UP,10)
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(block$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthx%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			berthy%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				berthalign%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				berthalign%=TEXT_ALIGN_RIGHT
+			ELSE
+				berthalign%=TEXT_ALIGN_CENTER
+			ENDIF
+			createsignal:(name$,VAL(basedir$),block$,SIG_TYPE_UNPROTECTED,-1,-1,0,berthx%,berthy%,berthalign%)
+		ELSEIF UPPER$(LEFT$(txt$,7))="SYMBOL "
+			// Symbol
+			txt$=RIGHT$(txt$,LEN(txt$)-7)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			sprite%=VAL(arg$)
+			drawsymbol:(x%,y%,sprite%)
+			// PRINT "SYMBOL "+GEN$(x%,10)+", "+GEN$(y%,10)+", "+GEN$(sprite%,10)
+		ELSEIF LEFT$(txt$,1)=";"
+			// Hidden comment
+		ELSEIF LEFT$(txt$,5)="TEXT "
+			txt$=RIGHT$(txt$,LEN(txt$)-5)
+			getnextargument:(ADDR(txt$),ADDR(name$))
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			x%=VAL(arg$)+offsetX%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			y%=VAL(arg$)+offsetY%
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="L" OR UPPER$(arg$)="LEFT"
+				berthalign%=TEXT_ALIGN_LEFT
+			ELSEIF UPPER$(arg$)="R" OR UPPER$(arg$)="RIGHT"
+				berthalign%=TEXT_ALIGN_RIGHT
+			ELSE
+				berthalign%=TEXT_ALIGN_CENTER
+			ENDIF
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			IF UPPER$(arg$)="I" OR UPPER$(arg$)="INV" OR UPPER$(arg$)="INVERTED"
+				style%=TEXT_STYLE_INVERTED
+			ELSE
+				style%=TEXT_STYLE_NORMAL
+			ENDIF
+			drawtext4x8:(name$,x%,y%,berthalign%,style%)
+		ELSEIF LEFT$(txt$,1)="#"
+			PRINT CHR$(7)
+		ELSEIF LEFT$(txt$,7)="OFFSET "
+			txt$=RIGHT$(txt$,LEN(txt$)-7)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			offsetX%=VAL(arg$)
+			getnextargument:(ADDR(txt$),ADDR(arg$))
+			offsetY%=VAL(arg$)
+		ELSE
+//			PRINT "ERROR Invalid command: "+txt$
+		ENDIF
+		
+		// PRINT "Line "+GEN$(line%,5)+" OK"
+		line%+=1
+	UNTIL 0
+	ONERR OFF
+	IF ret%<>-36
+		// error
+		PRINT "ERROR "+GEN$(ret%,10)
+	ENDIF
+	ret%=IOCLOSE(file%)
+	RETURN
+	
+	parseerr::
+	PRINT CHR$(7)
+	PRINT "Parse error!"
+	PRINT "line$="+line$
+	GET
+	STOP
+ENDP
+
+PROC getnextargument:(pstr@,parg@)
+	LOCAL arg$(255),pos%, str$(255)
+	
+	str$=PEEK$(pstr@)
+	pos%=LOC(str$,",")
+	IF pos%=0
+		arg$=str$
+		POKE$ pstr@,""
+	ELSE
+		arg$=LEFT$(str$,pos%-1)
+		str$=RIGHT$(str$,LEN(str$)-pos%)
+		POKE$ pstr@, str$
+	ENDIF
+	
+	WHILE LEFT$(arg$,1)=" "
+		arg$=RIGHT$(arg$,LEN(arg$)-1)
+	ENDWH
+	WHILE RIGHT$(arg$,1)=" "
+		arg$=LEFT$(arg$,LEN(arg$)-1)
+	ENDWH
+	
+	POKE$ parg@, arg$
+ENDP
+
+PROC initialisepanel:
+	LOCAL file%, ret%
+	LOCAL txt$(255)
+	
+	printmessage:("~Initializing panel...")
+	// Open init.ttb
+	ret%=IOOPEN(file%,ttdir$+"\init.ttb",$0000 OR $0020 OR $0400)
+	IF ret%<0
+		PRINT "Can't open init.ttb!"
+		RETURN
+	ENDIF
+	// Perform the commands in init.ttb
+	WHILE 1
+		// Read the next line
+		ret%=IOREAD(file%,ADDR(txt$)+1,255)
+		IF ret%<0
+			BREAK
+		ENDIF
+		POKEB ADDR(txt$),ret%
+		// Perform the command
+		processmessage:(txt$)
+	ENDWH
+ENDP

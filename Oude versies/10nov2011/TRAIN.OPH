@@ -1,0 +1,12 @@
+STRUCT train
+	name$(255)
+	dir%
+	length%
+	circuitaddrlist@
+	circuitposlist@
+	sigspeed%
+	timetable@
+	speed	//ware snelheid van de trein
+	waittime	//tijd om stil te blijven staan,<=0 voor rijden
+	timered //tijd wachten voor rood sein tot telefoon
+ENDS

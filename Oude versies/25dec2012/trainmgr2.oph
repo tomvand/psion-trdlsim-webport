@@ -1,0 +1,21 @@
+STRUCT trainmanager
+	pretrainlist@
+	day%	// Want kan ook treinen van volgende dag laden...
+	hour%	// Laatst geladen uur
+	currenttrain%	// index van huidige trein
+ENDS
+
+STRUCT pretrain
+	ttb@
+	dir%
+	dayofwk$(8)	// Wordt nl niet altijd gebruikt, dus
+							// moet later te checken zijn
+	name$(255)
+	timetospawn	// Resterende tijd tot trein wordt
+							// geplaatst. [s]
+	
+	delay%
+	delaydisplayed%
+	
+	entryloclist@
+ENDS

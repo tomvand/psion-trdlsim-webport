@@ -1,0 +1,20 @@
+;Richting Ht
+TIMETABLE 3600-Ht
+16,-,Gz
+19,-,Tbr
+21,-,Tbu
+23,A,Tb,1,,1 2 3
+24,D
+27,-,Tbi
+-,TO,Ht
+END
+
+TIMETABLE 3600-Ht-Tb2
+16,-,Gz
+19,-,Tbr
+21,-,Tbu
+23,A,Tb,2,,1 2 3
+24,D
+27,-,Tbi
+-,TO,Ht
+END

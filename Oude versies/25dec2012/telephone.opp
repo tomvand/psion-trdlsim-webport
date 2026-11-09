@@ -1,0 +1,435 @@
+PROC telephone:
+	LOCAL k%
+	
+	BUSY "Paused"
+	
+	DO
+		dINIT "Telephone"
+		dBUTTONS "Answer...",%a+256+512,"Call...",%c+256+512,"Exit",-(27+256+512)
+		k%=DIALOG
+	
+		IF k%=%a
+			telephone_answer:
+		ELSEIF k%=%c
+			telephone_call:
+		ENDIF
+	UNTIL k%=0
+	
+	BUSY OFF
+ENDP
+
+PROC telephone_call:
+	LOCAL i%,num%, choice%, k%,k2%
+	LOCAL message%
+	LOCAL <train*>t@,list$(255)
+	LOCAL <timetable*>ttb@
+	LOCAL msglist@, txt$(255)
+	
+	num%=PEEKW(trainlist@)
+	i%=0
+	list$=""
+	WHILE i%<num%
+		t@=PEEKL(trainlist@+2+4*i%)
+		list$=list$+t@->name$+","
+		i%+=1
+	ENDWH
+	IF list$<>""
+		list$=LEFT$(list$,LEN(list$)-1)
+	ENDIF
+	
+	DO
+		dINIT "Place call..."
+		IF list$<>""
+			dCHOICE choice%,"Call",list$
+			dBUTTONS "Call",13+256+512,"Exit",-(27+256+512)
+		ELSE
+			dCHOICE choice%,"Call","No trains available"
+			dBUTTONS "Exit",-(27+256+512)
+		ENDIF
+		k%=DIALOG
+		
+		IF k%<>0
+			// Bel trein
+			DO
+				BEEP 20,1000
+				PAUSE 30
+			UNTIL RND>0.6
+			BEEP 5,10
+			
+			t@=PEEKL(trainlist@+2+4*(choice%-1))
+			ttb@=t@->timetable@
+			
+			// Maak log
+			txt$=t@->name$
+			msglist@=createlist:
+			msglist@=addstringlist:(msglist@,txt$+": Hello, this is train "+txt$)			
+			
+			DO
+				// Toon opties
+				dINIT "Place call..."
+				num%=PEEKW(msglist@)
+				i%=0
+				WHILE i%<num%
+					txt$=PEEK$(msglist@+2+256*i%)
+					dTEXT "",txt$
+					i%+=1
+				ENDWH
+				message%=1
+				dCHOICE message%,"","Edit timetable...,Abandon join,Change train number..."
+				dBUTTONS "Send",13+256+512,"End",-(27+256+512)
+				k2%=DIALOG
+				
+				IF k2%<>0
+					IF message%=1
+						// Edit timetable
+						telephone_edit_timetable:(t@)
+						msglist@=addstringlist:(msglist@,"> Edit timetable...")
+						msglist@=addstringlist:(msglist@,t@->name$+": OK, changed the active timetable.")
+					ELSEIF message%=2
+						// Abandon join
+						// Zoek voor JOIN activity
+						num%=PEEKW(ttb@->actlist@)
+						i%=0
+						WHILE i%<num%
+							IF PEEKW(ttb@->actlist@+2+2*i%)=ACTY_JOIN_PASSIVE OR PEEKW(ttb@->actlist@+2+2*i%)=ACTY_JOIN
+								BREAK
+							ENDIF
+							i%+=1
+						ENDWH
+						IF i%<>num%
+							IF PEEKW(ttb@->actlist@+2+2*i%)=ACTY_JOIN_PASSIVE
+								ttclearline:(ttb@,i%)
+								msglist@=addstringlist:(msglist@,"> Abandon join")
+								msglist@=addstringlist:(msglist@,t@->name$+": Ok, train "+t@->name$+" will not join as planned")
+							ELSEIF PEEKW(ttb@->actlist@+2+2*i%)=ACTY_JOIN
+								POKEW ttb@->actlist@+2+2*i%,ACTY_ARRIVE
+								msglist@=addstringlist:(msglist@,"> Abandon join")
+								msglist@=addstringlist:(msglist@,t@->name$+": Ok, train "+t@->name$+" will continue without joining")
+							ELSE
+								gIPRINT "ERROR finding join activity"
+							ENDIF
+						ELSE
+							msglist@=addstringlist:(msglist@,t@->name$+": No join activity planned!!")
+						ENDIF
+					ELSEIF message%=3
+						// Change train number
+						txt$=t@->name$
+						dINIT "Change train number..."
+						dEDIT txt$,"Number",15
+						dBUTTONS "OK",13+256+512,"Cancel",-(27+256+512)
+						IF DIALOG<>0
+							t@->name$=txt$
+							ttb@->name$=txt$
+							msglist@=addstringlist:(msglist@,t@->name$+": OK, changing number to "+t@->name$)
+						ENDIF
+					ENDIF //messages
+				ENDIF //k2%<>0
+			UNTIL k2%=0 // Loop tot gesprek goed is of cancel
+			FREEALLOC msglist@
+		ENDIF //k%<>0
+	UNTIL k%=0
+ENDP
+
+PROC telephone_answer:
+	LOCAL i%, num%,choice%,list$(255)
+	LOCAL <train*>t@, k%,txt$(255)
+	
+	DO
+		num%=PEEKW(telephone@->callerlist@)
+		IF num%=0
+			dINIT "Answer call..."
+			dCHOICE choice%,"Calls","No calls waiting"
+			dBUTTONS "Answer",13+256+512,"Exit",-(27+256+512)
+			DIALOG
+			RETURN
+		ENDIF
+		
+		i%=0
+		list$=""
+		WHILE i%<num%
+			t@=PEEKL(telephone@->callerlist@+2+4*i%)
+			list$=list$+t@->name$+","
+			i%+=1
+		ENDWH
+		list$=LEFT$(list$,LEN(list$)-1)
+		dINIT "Answer call..."
+		dCHOICE choice%,"Call",list$
+		dBUTTONS "Answer",13+256+512,"Exit",-(27+256+512)
+		k%=DIALOG
+		
+		IF k%<>0
+			// Answer call 'choice%'
+			txt$=PEEK$(telephone@->functionlist@+2+256*(choice%-1))
+			t@=PEEKL(telephone@->callerlist@+2+4*(choice%-1))
+			@(txt$):(t@)
+		ENDIF
+	UNTIL k%=0
+ENDP
+
+PROC telephone_edit_timetable:(<train*>t@)
+	LOCAL <timetable*>ttb@
+	LOCAL i%,num%
+	LOCAL k%, k2%, choice%
+	LOCAL txt$(255)
+	LOCAL lines$(255)
+	
+	// Selecteer timetable
+	ttb@=t@->timetable@
+	IF ttb@=NULL
+		createtimetable:(t@->name$)
+		assigntimetable:(t@,ttb@)
+	ENDIF
+
+	// Voeg sterretje toe ivm wijziging
+	IF RIGHT$(ttb@->name$,1)<>"*"
+		ttb@->name$=ttb@->name$+"*"
+	ENDIF
+	
+	DO
+		BUSY "LOAD DIALOG"
+		dINIT "Edit timetable...",1+16
+		dTEXT "","Timetable "+ttb@->name$+":"
+		num%=PEEKW(ttb@->actlist@)
+		i%=0
+		lines$=""
+		WHILE i%<num% AND i%<9
+			txt$=ttreadline$:(ttb@,i%)
+			dTEXT "",txt$
+			lines$=lines$+txt$+","
+			i%+=1
+		ENDWH
+		IF i%<>num%
+			dTEXT "","..."
+		ENDIF
+		IF lines$<>""
+			lines$=LEFT$(lines$,LEN(lines$)-1)
+			dCHOICE choice%,"Select line",lines$
+		ENDIF
+		dBUTTONS "Ready",13+256+512,"Add line...",%a+256+512,"Remove line",8+256+512,"Insert line...",%i+256+512,"Replace line...",%r+256+512,"Clear all",%c+256+512
+		BUSY "DIALOG"
+		k%=DIALOG
+		
+		IF k%=%c
+			// Clear timetable
+			i%=PEEKW(ttb@->actlist@)
+			WHILE i%>0
+				i%-=1
+				ttclearline:(ttb@,i%)
+			ENDWH
+		ELSEIF k%=%a
+			// Add line
+			ttaddline:(ttb@,0,0,"","","","","")
+			telephone_timetable_setline:(ttb@,PEEKW(ttb@->actlist@)-1)
+		ELSEIF k%=%r
+			// Replace line
+			telephone_timetable_setline:(ttb@,choice%-1)
+		ELSEIF k%=%i
+			// Insert line
+			ttinsertline:(ttb@,choice%-1,0,0,"","","","","")
+			telephone_timetable_setline:(ttb@,choice%-1)
+		ELSEIF k%=8 AND lines$<>""
+			// Remove line
+			ttclearline:(ttb@,choice%-1)
+		ENDIF //welke knop (invoegen, wissen etc)
+			
+	UNTIL k%=0 OR k%=13
+ENDP
+
+PROC telephone_timetable_setline:(<timetable*>ttb@,line%)
+	LOCAL command%
+	LOCAL arg1$(255),arg2$(255),arg3$(255),arg4$(255),arg5$(255)
+	LOCAL tmp%(5)
+	LOCAL time$(255), ttbtime&, acty%
+	
+	arg1$=""
+	arg2$=""
+	arg3$=""
+	arg4$=""
+	arg5$=""
+	time$="...."
+	
+	dINIT "Timetable line..."
+	dCHOICE command%,"Command","Pass,Stop,Arrive,Depart,Change,Reverse,Split,Join,Join (passive),Leave,Wait for instructions"
+	dBUTTONS "Next...",13+256+512
+	DIALOG
+	
+	// Laat opties zien ahv command%
+	IF command%=1 OR command%=2 OR command%=3 OR command%=4
+		// Pass, stop, arrive, depart
+		IF command%=1
+			acty%=ACTY_PASS
+			dINIT "Pass..."
+		ELSEIF command%=2
+			acty%=ACTY_STOP
+			dINIT "Stop..."
+		ELSEIF command%=3
+			acty%=ACTY_ARRIVE
+			dINIT "Arrive..."
+		ELSE 
+			acty%=ACTY_DEPART
+			dINIT "Depart..."
+		ENDIF
+		dEDIT time$,"Time",4
+		IF command%<>4
+			dEDIT arg1$,"Location",30
+		ELSE
+			dEDIT arg1$,"[Location]",30
+		ENDIF
+		dEDIT arg2$,"[Platform]",30
+		dEDIT arg3$,"[Subplatf.]",30
+	ELSEIF command%=5
+		// Change
+		acty%=ACTY_CHANGE
+		dINIT "Change..."
+		dEDIT arg1$,"Name",30
+//		dEDIT arg2$,"[Flags]",30
+		dCHECKBOX tmp%(1),"Reverse?"
+	ELSEIF command%=6
+		// Reverse
+		acty%=ACTY_REVERSE
+		dINIT "Reverse..."
+		dTEXT "","No further parameters"
+	ELSEIF command%=7
+		// Split
+		acty%=ACTY_SPLIT
+		dINIT "Split..."
+		dEDIT arg1$,"Front length",5
+		dEDIT arg2$,"[Rear name]",30
+	ELSEIF command%=8
+		// Join
+		acty%=ACTY_JOIN
+		dINIT "Join..."
+		dEDIT arg1$,"[Location]",30
+		dEDIT arg2$,"[Platform]",30
+		dEDIT arg3$,"[Subplatf.]",30
+		dEDIT arg4$,"[Join with]",30
+//		dEDIT arg5$,"[Flags]",30
+		dCHECKBOX tmp%(1),"Join rear?"
+	ELSEIF command%=9
+		// Join passive
+		acty%=ACTY_JOIN_PASSIVE
+		dINIT "Join (passive)..."
+		dEDIT arg1$,"[Joined by]",30
+	ELSEIF command%=10
+		acty%=ACTY_LEAVE
+		dINIT "Leave..."
+		dEDIT arg1$,"Heading to",30
+		dEDIT arg2$,"[Circuit]",30
+	ELSEIF command%=11
+		acty%=ACTY_WAIT_FOR_INSTRUCTIONS
+		dINIT "Wait for instructions..."
+		dTEXT "","No further parameters"
+	ENDIF
+	dBUTTONS "OK",13+256+512
+	DIALOG
+	
+	// Bepaal tijd
+	ONERR invalid_time::
+	ttbtime&=3600*VAL(LEFT$(time$,2))+60*VAL(RIGHT$(time$,2))
+	ONERR OFF
+	GOTO time_done::
+invalid_time::
+	ttbtime&=TIME_NONE
+time_done::
+	
+	IF command%=5
+		IF tmp%(1)
+			arg2$="R"
+		ENDIF
+	ELSEIF command%=8
+		IF tmp%(1)
+			arg5$="R"
+		ENDIF
+	ENDIF
+	
+	// Sla op in timetable
+	POKEL ttb@->timelist@+2+4*line%,ttbtime&
+	POKEW ttb@->actlist@+2+2*line%,acty%
+	POKE$ ttb@->arg1list@+2+256*line%,arg1$
+	POKE$ ttb@->arg2list@+2+256*line%,arg2$
+	POKE$ ttb@->arg3list@+2+256*line%,arg3$
+	POKE$ ttb@->arg4list@+2+256*line%,arg4$
+	POKE$ ttb@->arg5list@+2+256*line%,arg5$
+ENDP
+
+PROC telephone_train_placecall:(<train*>t@,function$)
+	LOCAL i%,num%, already_called%
+	
+	num%=PEEKW(telephone@->callerlist@)
+	i%=0
+	already_called%=0
+	WHILE i%<num%
+		IF PEEKL(telephone@->callerlist@+2+4*i%)=t@
+			already_called%=1
+			BREAK
+		ENDIF
+		i%+=1
+	ENDWH
+	
+	IF already_called%=0
+		telephone@->callerlist@=addptrlist:(telephone@->callerlist@,t@)
+		telephone@->functionlist@=addstringlist:(telephone@->functionlist@,function$)
+	ELSE
+		POKE$ telephone@->functionlist@+2+256*i%, function$
+	ENDIF
+	
+	gUSE telephone_window%
+	gAT 2,17
+	gPRINTB NUM$(PEEKW(telephone@->callerlist@),2)+" CALLS WAITING",124,3,0
+	BEEP 5,700
+ENDP
+
+PROC telephone_train_cancelcall:(<train*>t@)
+	LOCAL i%,num%
+	num%=PEEKW(telephone@->callerlist@)
+	i%=0
+	WHILE i%<num%
+		IF PEEKL(telephone@->callerlist@+2+4*i%)=t@
+			telephone@->functionlist@=removestringfromlist:(telephone@->functionlist@,i%)
+			telephone@->callerlist@=removeptrfromlist:(telephone@->callerlist@,i%)
+			BREAK
+		ENDIF
+		i%+=1
+	ENDWH
+	IF i%=num%
+		gIPRINT t@->name$+" cannot cancel call, not calling!"
+	ENDIF
+	gUSE telephone_window%
+	gAT 2,17
+	gPRINTB NUM$(PEEKW(telephone@->callerlist@),2)+" CALLS WAITING",124,3,0
+ENDP
+
+PROC traincall_red_signal:(<train*>t@)
+	LOCAL choice%, k%
+	
+	dINIT "Answer call from "+t@->name$+"..."
+	dTEXT "",t@->name$+": Train "+t@->name$+" is waiting in front of a red signal."
+	dCHOICE choice%,"Answer","Wait for 2 minutes before calling back,Wait for 5 minutes before calling back,Wait for 15 minutes before calling back,Pass signal at danger"
+	dBUTTONS "Answer",13+256+512,"Cancel",-(27+256+512)
+	k%=DIALOG
+	
+	IF k%<>0
+		IF choice%=1
+			t@->timered=120
+		ELSEIF choice%=2
+			t@->timered=300
+		ELSEIF choice%=3
+			t@->timered=900
+		ELSEIF choice%=4
+			t@->timered=5 // maakt niet uit, wordt gereset
+			t@->canpasssignal%=1
+		ENDIF
+		telephone_train_cancelcall:(t@)
+	ENDIF
+ENDP
+
+PROC traincall_wrongway:(<train*>t@)
+	LOCAL k%
+	
+	dINIT "Answer call from "+t@->name$+"..."
+	dTEXT "",t@->name$+": This is train "+t@->name$+", you sent me the wrong way!."
+	dBUTTONS "OK",13+256+512
+	k%=DIALOG
+	
+	telephone_train_cancelcall:(t@)
+ENDP

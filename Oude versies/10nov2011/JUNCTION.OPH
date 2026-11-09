@@ -1,0 +1,23 @@
+STRUCT junction
+	type%
+	name$(255)
+	state%
+	numtrains%
+	length%
+	speedlim%
+	
+	connect_name$(3,255)
+	connect@(3)
+	basedir%
+	dir
+	tgt_dir%
+	dirspeed
+	x%
+	y%
+	sprite%
+	
+	workingdir%
+	mode% // normaal, auto
+	
+	trainlist@
+ENDS

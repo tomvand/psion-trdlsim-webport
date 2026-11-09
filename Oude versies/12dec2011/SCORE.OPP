@@ -1,0 +1,22 @@
+PROC score_init:
+	score@=ALLOC(SIZEOF(score))
+	
+	score@->time=0
+	score@->numstops%=0
+	score@->numcorrect%=0
+ENDP
+
+PROC getscore:
+	IF score@->numstops%<>0
+		RETURN INT(100.0*score@->numcorrect%/score@->numstops%)
+	ELSE
+		RETURN 100
+	ENDIF
+ENDP
+
+PROC dispscore:
+	gUSE 1
+	gFONT 4
+	gAT 150,239
+	gPRINT GEN$(getscore:,3)+"%"
+ENDP

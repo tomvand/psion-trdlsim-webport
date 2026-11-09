@@ -1,0 +1,15 @@
+STRUCT timetable
+	name$(255)
+	arg1list@
+	arg2list@
+	arg3list@
+	arg4list@
+	arg5list@
+	//arrlist@
+	timelist@
+	actlist@
+	removetime	// Tijd tot ttb verwijderd moet worden of 0
+	offset%
+	
+	delay%
+ENDS

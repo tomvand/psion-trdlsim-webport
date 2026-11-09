@@ -1,0 +1,15 @@
+TIMETABLE 13600-Bd-Ht
+0000,+,Gz,4
+0005,+,Tbr
+0009,+,Tbu,2
+0013,a,Tb,1
+0014,d
+END
+
+TIMETABLE 13600-Ht-Bd
+0014,a,Tb,3
+0015,d
+0018,+,Tbu,1
+0022,+,Tbr
+0026,+,Gz,3
+END

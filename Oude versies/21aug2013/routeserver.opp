@@ -1,0 +1,907 @@
+PROC setroute:(route$)
+	// DEBUG
+	LOCAL dirname$(255)
+	LOCAL dbg$(255)
+	LOCAL dbgobj@
+	// Temp
+	LOCAL i%,num%,pos%
+	LOCAL tmp%,tmp2%, tmpobj@
+	LOCAL obj@,<circuit*>c@,<junction*>jn@,<junction*>pair@,<signal*>s@, <junction*>slip@
+	// Verwerk info
+	LOCAL txt$(255), arg$(4,255)
+	LOCAL start$(255), dwang$(255), end$(255), mode$(255)
+	// Zoek route
+	LOCAL expanding%
+	LOCAL tegenseinen@
+	LOCAL <signal*>endsig@, searchdir%
+	LOCAL numsig%, isig%
+	LOCAL dwang%
+	LOCAL avoid%, route@, dir@
+	LOCAL bestavoid%, bestroute@, bestdir@
+	// Route gevonden
+	LOCAL result%
+	LOCAL workingdir%
+	
+	// Lees routeinformatie
+	txt$=route$
+	i%=1
+	WHILE i% <= 4
+		pos%=LOC(txt$," ")
+		IF pos%=0
+			pos%=LEN(txt$)+1
+		ENDIF
+		arg$(i%)=LEFT$(txt$,pos%-1)
+		IF pos% > LEN(txt$)
+			i%+=1
+			BREAK
+		ENDIF
+		txt$=RIGHT$(txt$,LEN(txt$)-pos%)
+		i%+=1
+	ENDWH
+	
+	
+	// Verwerk info
+	start$=UPPER$(arg$(1))
+	IF i%=5
+		end$=UPPER$(arg$(2))
+		dwang$=UPPER$(arg$(3))
+		mode$=UPPER$(arg$(4))
+	ELSEIF i%=4
+		IF LOC(MODE_STRING,arg$(3))<>0
+			end$=UPPER$(arg$(2))
+			mode$=UPPER$(LEFT$(arg$(3),1))
+			dwang$=""
+		ELSE
+			end$=UPPER$(arg$(2))
+			dwang$=UPPER$(arg$(3))
+			mode$="N"
+		ENDIF
+	ELSE
+		end$=UPPER$(arg$(2))
+		dwang$=""
+		mode$="N"
+	ENDIF
+	
+//	printmessage:("s["+start$+"],e["+end$+"],d["+dwang$+"],m["+mode$+"]")
+	
+	IF mode$="C"
+		// Cancel route
+		cancelroute:(start$,end$)
+		RETURN
+	ELSEIF mode$="A"
+		// Automatic route
+		setautoroute:(start$,end$)
+		RETURN
+	ENDIF
+	
+	// Zoek mogelijke route
+	// Zoek mogelijke 1e tegenseinen
+	tegenseinen@=createlist:
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF s@->route$<>""
+//			printmessage:("~Sein ["+s@->name$+"] route ["+s@->route$+"] end ["+end$+"]")
+		ENDIF
+		IF s@->route$=end$
+			IF s@->route_unprotected%=0 OR (s@->route_unprotected%=1 AND mode$="R")
+				tegenseinen@=addptrlist:(tegenseinen@,s@)
+				//			printmessage:("#Naar sein "+s@->name$)
+			ENDIF
+		ENDIF
+		i%=i%+1
+	ENDWH
+	IF PEEKW(tegenseinen@)=0
+		printmessage:("Track "+end$+" not found!")
+		FREEALLOC tegenseinen@
+		RETURN SIMERR_NOTAVAILABLE
+	ENDIF
+	
+//	PAUSE 0
+	
+	// Voor elk tegensein...
+	isig%=0
+	numsig%=PEEKW(tegenseinen@)
+	WHILE isig%<numsig%
+		endsig@=PEEKL(tegenseinen@+2+4*isig%)
+//		printmessage:("Search from "+endsig@->name$+": setup")
+		
+		// Stel opties in
+//		printmessage:("//Stel opties in")
+		expanding%=1
+		IF dwang$=""
+			dwang%=-1
+		ELSE
+//			printmessage:("VAL("+dwang$+")")
+			ONERR invaliddwang::
+			dwang%=VAL(dwang$)
+			ONERR OFF
+//			printmessage:("VAL OK")
+		ENDIF
+		bestavoid%=1000
+		bestroute@=createlist:
+		bestdir@=createlist:
+//		printmessage:("// tussen")
+		
+		avoid%=0
+		route@=createlist:
+		dir@=createlist:
+		route@=addptrlist:(route@,endsig@->link@)
+		dir@=addintlist:(dir@,DIR_NONE)		// was ptr...
+		obj@=endsig@->link@
+		searchdir%=endsig@->dir%
+		searchdir%=oppositedir:(searchdir%)	// TESTJE! Lijkt te werken!
+		
+//		printmessage:("Start searching for routes...")
+		
+		// Zoek een route naar start$
+		WHILE PEEKW(route@)>0
+			IF expanding%=1
+//				printmessage:("Expand ("+NUM$(obj@,10)+")")
+				// Zoek volgend object
+				IF PEEKW(obj@)=TYPE_JUNCTION
+					jn@=obj@
+					
+					tmp%=PEEKW(dir@)-1
+					tmp%=PEEKW(dir@+2+2*tmp%)
+					
+					// Controleer pair
+					pair@=jn@->pair@
+					tmp2%=0
+					num%=PEEKW(route@)
+					i%=0
+					WHILE i%<num% AND pair@<>NULL
+						tmpobj@=PEEKL(route@+2+4*i%)
+						IF tmpobj@=pair@
+							tmp2%=1	// Pair zit in route
+							BREAK
+						ENDIF
+						i%+=1
+					ENDWH
+					IF tmp2%=1 AND (PEEKW(dir@+2+2*i%)<>tmp% AND pair@->pair_asym%=0) OR (PEEKW(dir@+2+2*i%)=tmp% AND pair@->pair_asym%=1)
+						obj@=NULL
+						route@=addptrlist:(route@,NULL)
+						dir@=addintlist:(dir@,DIR_NONE)
+						expanding%=0
+						CONTINUE
+					ENDIF
+					
+					// Controleer singleslip
+					slip@=jn@->slip@
+					tmp2%=0
+					num%=PEEKW(route@)
+					i%=0
+					WHILE i%<num% AND slip@<>NULL
+						tmpobj@=PEEKL(route@+2+4*i%)
+						IF tmpobj@=slip@
+							tmp2%=1	// SLIP zit in route
+							BREAK
+						ENDIF
+						i%+=1
+					ENDWH
+					IF tmp2%=0
+						// Geen slip, zoek slip_alt
+						slip@=jn@->slip_alt@
+						num%=PEEKW(route@)
+						i%=0
+						WHILE i%<num% AND slip@<>NULL
+							tmpobj@=PEEKL(route@+2+4*i%)
+							IF tmpobj@=slip@
+								tmp2%=2	// SLIP_ALT zit in route
+								BREAK
+							ENDIF
+							i%+=1
+						ENDWH
+					ENDIF
+					IF (tmp2%=1 AND tmp%=JN_DIR_ALT AND PEEKW(dir@+2+2*i%)=JN_DIR_NOR) OR (tmp2%=2 AND tmp%=JN_DIR_NOR AND PEEKW(dir@+2+2*i%)=JN_DIR_ALT)
+						obj@=NULL
+						route@=addptrlist:(route@,NULL)
+						dir@=addintlist:(dir@,DIR_NONE)
+						expanding%=0
+						CONTINUE
+					ENDIF
+					
+					IF jn@->basedir%=searchdir%
+						tmp%=JN_DIR_BASE
+					ENDIF
+					
+					IF tmp%=JN_DIR_NOR
+						dirname$="NOR"
+					ELSEIF tmp%=JN_DIR_ALT
+						dirname$="ALT"
+					ELSEIF tmp%=JN_DIR_BASE
+						dirname$="BASE"
+					ELSE
+						dirname$="???"
+					ENDIF
+					printmessage:("Expand from "+jn@->name$+" "+dirname$)
+					obj@=jn@->connect@(tmp%)
+				ELSEIF PEEKW(obj@)=TYPE_CIRCUIT
+					c@=obj@
+					IF searchdir%=DIR_UP
+						dirname$="UP"
+					ELSEIF searchdir%=DIR_DN
+						dirname$="DN"
+					ELSE
+						dirname$="???"
+					ENDIF
+					printmessage:("Expand from "+c@->name$+" "+dirname$)
+					obj@=c@->connect@(searchdir%)
+				ENDIF
+				route@=addptrlist:(route@,obj@)
+				dir@=addintlist:(dir@,DIR_NONE)
+				// Evalueer gevonden object
+//				printmessage:("Evaluate ("+NUM$(obj@,10)+")")
+				IF obj@=NULL
+					expanding%=0
+				ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+					jn@=obj@
+//					printmessage:("Evaluate "+jn@->name$)
+					tmp%=PEEKW(dir@)-1
+					IF jn@->basedir%=searchdir%
+						POKEW dir@+2+2*tmp%, DIR_NONE
+						// Bepaal richting
+						tmp2%=PEEKW(route@)-2
+						tmpobj@=PEEKL(route@+2+4*tmp2%)
+						IF tmpobj@=jn@->connect@(JN_DIR_NOR)
+							POKEW dir@+2+2*tmp%, JN_DIR_NOR
+						ELSEIF tmpobj@=jn@->connect@(JN_DIR_ALT)
+							POKEW dir@+2+2*tmp%, JN_DIR_ALT
+						ENDIF
+					ELSE
+						POKEW dir@+2+2*tmp%, JN_DIR_NOR
+					ENDIF
+//					// Controleer pair
+//					tmp%=PEEKW(dir@)-1
+//					tmp%=PEEKW(dir@+2+2*tmp%)
+//					pair@=jn@->pair@
+//					IF pair@<>NULL
+//						printmessage:("Wissel is gepaired met "+pair@->name$)
+//						num%=PEEKW(route@)
+//						i%=0
+//						WHILE i%<num%
+//							tmpobj@=PEEKL(route@+2+4*i%)
+//							IF tmpobj@=pair@
+//								tmp2%=PEEKW(dir@+2+2*i%)
+//								IF pair@->pair_asym%=1 AND tmp2%=JN_DIR_NOR
+//									tmp2%=JN_DIR_ALT
+//								ELSEIF pair@->pair_asym%=1 AND tmp2%=JN_DIR_ALT
+//									tmp2%=JN_DIR_NOR
+//								ENDIF
+//								IF tmp2%=JN_DIR_NOR
+//									printmessage:("Forced NOR by "+pair@->name$)
+//								ELSEIF tmp2%=JN_DIR_ALT
+//									printmessage:("Forced ALT by "+pair@->name$)
+//								ELSE
+//									printmessage:("Forced ??? by "+pair@->name$)
+//								ENDIF
+//								IF tmp%=JN_DIR_NOR AND tmp2%<>tmp%
+//									tmp%=PEEKW(dir@)-1
+//									POKEW dir@+2+2*tmp%, JN_DIR_ALT
+//								ELSEIF tmp%=JN_DIR_ALT AND tmp2%<>tmp%
+//									obj@=0
+//									expanding%=0
+//								ENDIF
+//							ENDIF
+//							i%+=1
+//						ENDWH
+//					ELSE
+//						printmessage:("~Not paired")
+//					ENDIF
+				ELSEIF PEEKW(obj@)=TYPE_CIRCUIT
+					c@=obj@
+//					printmessage:("Evaluate "+c@->name$)
+					IF c@->dirchange%=1
+						searchdir%=oppositedir:(searchdir%)
+					ENDIF
+					tmp%=oppositedir:(searchdir%)
+					IF c@->signal@(tmp%)<>NULL
+						s@=c@->signal@(tmp%)
+						IF NOT(s@->route_through%=1 AND mode$="N")
+							expanding%=0
+						ENDIF
+						IF s@->route$=start$
+//							num%=PEEKW(route@)
+//							i%=0
+//							WHILE i%<num%
+//								dbgobj@=PEEKL(route@+2+4*i%)
+//								IF PEEKW(dbgobj@)=TYPE_CIRCUIT
+//									c@=dbgobj@
+//									printmessage:(c@->name$)
+//								ELSE
+//									jn@=dbgobj@
+//									printmessage:(jn@->name$)
+//								ENDIF
+//								i%+=1
+//							ENDWH
+//							PAUSE 300
+							
+							// Als dwang <= 0, kijk of beschikbaar. Als groter, verminder dwang
+							//		en skip route.
+							IF dwang%>0
+								dwang%-=1
+								expanding%=0
+								CONTINUE
+							ENDIF
+//							printmessage:("Route gevonden!")
+							// Kijk of route beschikbaar
+							//		Ja, en avoid = 0, instellen
+							//		Ja, en avoid!=0 maar wel minder, onthoud route
+							//		Nee, wel dwang=0 -> geen mogelijke route voor dit tegensein
+							//		Nee, zoek verder
+							IF isrouteavailable:(route@,dir@,searchdir%,mode$)<>ERR_OK
+								IF dwang%=0
+									BREAK
+								ELSE
+									expanding%=0
+									CONTINUE
+								ENDIF
+							ENDIF
+//							printmessage:("Route is available, set route...")
+							activateroute:(route@,dir@,searchdir%,mode$)
+//							printmessage:("Route set!")
+							BREAK
+						ENDIF
+					ENDIF
+				ENDIF
+//				printmessage:("End of evaluation")
+			ELSE // Not expanding...
+				// Verlaat huidig object
+//				printmessage:("Retract from ("+NUM$(obj@,10)+")")
+				tmp%=PEEKW(route@)-1
+				route@=removeptrfromlist:(route@,tmp%)
+				dir@=removeintfromlist:(dir@,tmp%)
+				IF obj@=NULL
+					// ignore
+				ELSEIF PEEKW(obj@)=TYPE_CIRCUIT
+					c@=obj@
+					printmessage:("Retract from "+c@->name$)
+					IF c@->dirchange%=1
+						searchdir%=oppositedir:(searchdir%)
+					ENDIF
+				ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+					jn@=obj@
+					printmessage:("Retract from "+jn@->name$)
+				ENDIF
+				// Evalueer vorig object
+				tmp%=PEEKW(route@)-1
+				IF tmp%>-1
+					obj@=PEEKL(route@+2+4*tmp%)
+					IF PEEKW(obj@)=TYPE_JUNCTION
+						jn@=obj@
+						IF jn@->basedir%<>searchdir% AND PEEKW(dir@+2+2*tmp%)=JN_DIR_NOR
+							expanding%=1
+							POKEW dir@+2+2*tmp%,JN_DIR_ALT
+						ENDIF
+					ENDIF
+				ENDIF
+			ENDIF // Wel/niet expanding
+		
+			
+//			// DEBUG
+//			num%=PEEKW(route@)-1
+//			i%=0
+//			WHILE i%<num%
+//				dbgobj@=PEEKL(route@+2+4*i%)
+//				tmp%=PEEKW(dir@+2+2*i%)
+//				IF PEEKW(dbgobj@)=TYPE_CIRCUIT
+//					c@=dbgobj@
+//					IF tmp%=DIR_UP
+//						printmessage:(c@->name$+" UP")
+//					ELSEIF tmp%=DIR_DN
+//						printmessage:(c@->name$+" DN")
+//					ELSE
+//						printmessage:(c@->name$+" ???")
+//					ENDIF
+//				ELSE
+//					jn@=dbgobj@
+//					IF tmp%=JN_DIR_BASE
+//						printmessage:(jn@->name$+" BASE")
+//					ELSEIF tmp%=JN_DIR_NOR
+//						printmessage:(jn@->name$+" NOR")
+//					ELSEIF tmp%=JN_DIR_ALT
+//						printmessage:(jn@->name$+" ALT")
+//					ENDIF
+//				ENDIF
+//				i%+=1
+//			ENDWH
+//			PAUSE 60
+			
+		ENDWH // route@ niet leeg?
+		
+		FREEALLOC route@
+		FREEALLOC dir@
+		
+		isig%=isig%+1
+	ENDWH
+	
+	FREEALLOC tegenseinen@
+	RETURN ERR_OK
+	
+	invaliddwang::
+	ONERR OFF
+	printmessage:("#"+dwang$+" is not a valid route number!")
+	RETURN SIMERR_NOTAVAILABLE
+ENDP
+
+PROC isrouteavailable:(route@,dir@,searchdir%,mode$)
+	// Return ERR_OK if the given route is available or a different
+	// error if it is not.
+	// Note that route@ and searchdir% starts from the ending signal!
+	LOCAL result%
+	LOCAL dir%, tgtdir%
+	LOCAL obj@,<signal*>s@,<circuit*>c@,<junction*>jn@
+	LOCAL i%
+	
+//	printmessage:("isrouteavailable:")
+	
+	result%=ERR_OK
+	
+	// initial setup
+	dir%=oppositedir:(searchdir%)
+	i%=PEEKW(route@)-1
+	c@=PEEKL(route@+2+4*i%)
+	s@=c@->signal@(dir%)
+	IF s@->state%=SIG_STATE_ACTIVE
+		RETURN SIMERR_ALREADYACTIVE
+	ENDIF
+	
+	i%-=1
+	WHILE i%>=0 AND result%=ERR_OK
+		obj@=PEEKL(route@+2+4*i%)
+		IF PEEKW(obj@)=TYPE_CIRCUIT
+			c@=obj@
+			IF c@->dirchange%=1
+				dir%=oppositedir:(dir%)
+			ENDIF
+			IF canlockcircuitbysignal:(c@,dir%,s@)=CANLOCK_NO OR (canlockcircuitbysignal:(c@,dir%,s@)=CANLOCK_SHUNT AND mode$<>"R")
+				result%=SIMERR_CIRCUITLOCKED
+			ENDIF
+			IF c@->signal@(dir%)<>NULL
+				s@=c@->signal@(dir%)
+			ENDIF
+		ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+			jn@=obj@
+			tgtdir%=PEEKW(dir@+2+2*i%)
+			IF cansetjunctiondir:(jn@,tgtdir%)=0
+				result%=SIMERR_JUNCTIONDIRLOCKED
+			ENDIF
+			IF canlockcircuitbysignal:(jn@,dir%,s@)=CANLOCK_NO OR (canlockcircuitbysignal:(jn@,dir%,s@)=CANLOCK_SHUNT AND mode$<>"R")
+				result%=SIMERR_CIRCUITLOCKED
+			ENDIF
+		ENDIF
+		
+		i%-=1
+	ENDWH
+	
+	
+	RETURN result%
+ENDP
+
+PROC activateroute:(route@,dir@,searchdir%,mode$)
+	// Note that route@ and searchdir% starts from the ending signal!
+	LOCAL dir%, tgtdir%
+	LOCAL obj@,<signal*>s@,<circuit*>c@,<junction*>jn@
+	LOCAL <signal*>tmpsig@
+	LOCAL i%
+	
+//	printmessage:("activateroute:")
+	
+	// initial setup
+	dir%=oppositedir:(searchdir%)
+	i%=PEEKW(route@)-1
+	c@=PEEKL(route@+2+4*i%)
+	s@=c@->signal@(dir%)
+	
+	s@->state%=SIG_STATE_ACTIVE
+	s@->locklist@=createlist:
+	IF mode$="R"
+		s@->mode%=SIG_MODE_SHUNT
+	ELSE
+		s@->mode%=SIG_MODE_NOR
+	ENDIF
+	
+	i%-=1
+	WHILE i%>=0
+		obj@=PEEKL(route@+2+4*i%)
+		IF PEEKW(obj@)=TYPE_CIRCUIT
+			c@=obj@
+			IF c@->dirchange%=1
+				dir%=oppositedir:(dir%)
+			ENDIF
+			lockcircuitbysignal:(c@,dir%,s@)
+			s@->locklist@=addptrlist:(s@->locklist@,c@)
+			IF c@->signal@(dir%)<>NULL AND i%>0
+				updatesignal:(s@)
+				tmpsig@=c@->signal@(dir%)
+				IF tmpsig@->type%=SIG_TYPE_MAN
+					s@=tmpsig@
+					s@->state%=SIG_STATE_ACTIVE
+					s@->locklist@=createlist:
+					IF mode$="R"
+						s@->mode%=SIG_MODE_SHUNT
+					ELSE
+						s@->mode%=SIG_MODE_NOR
+					ENDIF
+				ENDIF
+			ENDIF
+		ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+			jn@=obj@
+			tgtdir%=PEEKW(dir@+2+2*i%)
+			setjunctiondir:(jn@,tgtdir%)
+			lockcircuitbysignal:(jn@,dir%,s@)
+			s@->locklist@=addptrlist:(s@->locklist@,jn@)
+		ENDIF
+		
+		i%-=1
+	ENDWH
+	updatesignal:(s@)
+	
+ENDP
+
+PROC cancelroute:(start$,end$)
+	LOCAL i%, num%
+	LOCAL obj@, <circuit*>c@, <junction*>jn@, <signal*>s@
+	LOCAL tmp%,<signal*>tmpsig@
+	LOCAL startsignallist@
+	LOCAL searchdir%, result%
+	
+	// Zoek startseinen
+	startsignallist@=createlist:
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		IF s@->route$=start$
+			startsignallist@=addptrlist:(startsignallist@,s@)
+		ENDIF
+		i%+=1
+	ENDWH
+	IF PEEKW(startsignallist@)=0
+		FREEALLOC startsignallist@
+		printmessage:("Track "+start$+" not found!")
+		RETURN SIMERR_NOTAVAILABLE
+	ENDIF
+	
+	// For each start signal
+	num%=PEEKW(startsignallist@)
+	i%=0
+	WHILE i%<num%
+		// Check signal
+		s@=PEEKL(startsignallist@+2+4*i%)
+		i%+=1
+		IF s@->state%<>SIG_STATE_ACTIVE
+			CONTINUE
+		ENDIF
+		// Check route from signal
+		c@=s@->link@
+		searchdir%=s@->dir%
+		obj@=getnextcircuit:(c@,searchdir%,NULL)
+		result%=ERR_OK
+		WHILE TRUE
+			IF obj@=NULL
+				result%=SIMERR_NOTAVAILABLE
+				BREAK
+			ENDIF
+			IF PEEKW(obj@)=TYPE_CIRCUIT
+				c@=obj@
+				IF c@->dirchange%=1
+					searchdir%=oppositedir:(searchdir%)
+				ENDIF
+				IF c@->lockedbysignal@<>s@
+//				IF NOT(c@->state%=STATE_RESERVED OR c@->lockedbysignal@=s@)	//niet veilig!
+					result%=SIMERR_NOTAVAILABLE
+					BREAK
+				ENDIF
+//				tmp%=oppositedir:(searchdir%)
+				tmp%=searchdir%	// FIX?
+				IF c@->signal@(tmp%)<>NULL
+					tmpsig@=c@->signal@(tmp%)
+					IF tmpsig@->route$=end$
+						result%=ERR_OK
+						BREAK
+//					ELSE
+					ELSEIF tmpsig@->route_through%<>1
+						result%=SIMERR_NOTAVAILABLE
+						BREAK
+					ENDIF
+				ENDIF
+				IF c@->signal@(searchdir%)<>NULL
+					tmpsig@=c@->signal@(searchdir%)
+					IF tmpsig@->type%=SIG_TYPE_MAN	// Beter zo?
+						s@=c@->signal@(searchdir%)
+					ENDIF
+				ENDIF
+			ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+				jn@=obj@
+				IF jn@->lockedbysignal@<>s@
+					result%=SIMERR_NOTAVAILABLE
+					BREAK
+				ENDIF
+			ENDIF
+			obj@=getnextcircuit:(obj@,searchdir%,NULL)
+		ENDWH
+		IF result%<>ERR_OK
+			CONTINUE
+		ENDIF
+		// De gevraagde route is gevonden en is actief
+		// Cancel de route
+//		printmessage:("Route gevonden, start canceling")
+		s@=PEEKL(startsignallist@+2+4*(i%-1))	// Let op de -1! zie begin loop
+		c@=s@->link@
+		// Kijk of de timer gestart moet worden
+		IF s@->aspect%<>SIG_ASPECT_RED AND c@->state%<>STATE_FREE
+			result%=1
+			s@->state%=SIG_STATE_CANCEL
+			IF s@->mode%=SIG_MODE_SHUNT
+				s@->canceltimer=TIME_SIG_CANCEL_SHUNT
+			ELSE
+				s@->canceltimer=TIME_SIG_CANCEL
+			ENDIF
+			s@->mode%=SIG_MODE_NOR
+//			updatesignal:(s@)
+		ELSE
+			result%=0
+			signalreleaselocks:(s@)
+			s@->state%=SIG_STATE_OFF
+		ENDIF
+		updatesignal:(s@)
+//		printmessage:("Eerste sein gecanceld, nu de rest")
+		// Zoek en cancel alle seinen in route
+		searchdir%=s@->dir%
+//		obj@=getnextcircuit:(obj@,searchdir%,NULL)
+		obj@=c@->connect@(searchdir%)
+		WHILE 1
+//			printmessage:("stap")
+			IF obj@=NULL
+//				printmessage:("obj@ is NULL!")
+				BREAK
+			ENDIF
+			IF PEEKW(obj@)=TYPE_CIRCUIT
+				c@=obj@
+//				printmessage:("Circuit "+c@->name$)
+				IF c@->dirchange%=1
+					searchdir%=oppositedir:(searchdir%)
+				ENDIF
+//				printmessage:("Kijk of dit het laatste circuit is")
+				tmp%=oppositedir:(searchdir%)
+				IF c@->signal@(tmp%)<>NULL
+					tmpsig@=c@->signal@(tmp%)
+					IF tmpsig@->route$=end$
+//						printmessage:("Tegensein gevonden! Stop met zoeken")
+						BREAK
+					ENDIF
+				ENDIF
+//				printmessage:("Kijk of er een sein in dit circuit zit")
+				IF c@->signal@(searchdir%)<>NULL
+					s@=c@->signal@(searchdir%)
+//					printmessage:("Ook dit sein wordt gecanceld")
+//					IF result%=1
+//						s@->state%=SIG_STATE_CANCEL
+//						IF s@->mode%=SIG_MODE_SHUNT
+//							s@->canceltimer=TIME_SIG_CANCEL_SHUNT
+//						ELSE
+//							s@->canceltimer=TIME_SIG_CANCEL
+//						ENDIF
+//						s@->mode%=SIG_MODE_NOR
+//						updatesignal:(s@)
+//					ELSE
+						signalreleaselocks:(s@)
+						s@->state%=SIG_STATE_OFF
+						updatesignal:(s@)
+//					ENDIF
+				ENDIF
+			ENDIF
+//			printmessage:("object afgehandeld, zoek volgende")
+			obj@=getnextcircuit:(obj@,searchdir%,NULL)
+		ENDWH // Cancel route
+//		printmessage:("Gehele route is gecanceled")
+		BREAK	// Route is gecanceld
+		
+	ENDWH	// Try each start signal
+	
+	FREEALLOC startsignallist@
+ENDP
+
+PROC setautoroute:(start$,end$)
+	LOCAL num%,i%,<signal*>s@
+	LOCAL obj@,<circuit*>c@,<junction*>jn@,dir%
+	LOCAL result%
+	LOCAL deactivate%
+	LOCAL signals@, tmpdir%, <signal*>tmpsig@
+	
+//	printmessage:("Set/reset automatic ["+start$+"]["+end$+"]")
+	
+	// Zoek startsein
+	num%=PEEKW(signallist@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signallist@+2+4*i%)
+		// Alleen handmatige seinen
+		IF s@->type% <> SIG_TYPE_MAN
+			i%+=1
+			CONTINUE
+		ENDIF
+		// Handmatig sein gevonden
+		IF s@->route$=start$ AND s@->route_auto%=1
+//			printmessage:("Geschikt beginsein ["+s@->name$+"]")
+		ELSE
+			i%+=1
+			CONTINUE
+		ENDIF
+		// Kijk of route geactiveerd of gedeactiveerd moet worden
+		IF s@->mode%=SIG_MODE_AUTO AND s@->state%=SIG_STATE_ACTIVE
+//			printmessage:("Auto working should be disabled")
+			deactivate%=1
+		ELSE
+//			printmessage:("Auto working should be enabled")
+			deactivate%=0
+		ENDIF
+		// Kijk of opgegeven route mogelijk is
+		dir%=s@->dir%
+		obj@=s@->link@
+		WHILE 1
+			// Find next object
+			IF obj@=NULL
+				result%=0
+				BREAK
+			ENDIF
+			IF PEEKW(obj@)=TYPE_JUNCTION
+				jn@=obj@
+//				printmessage:("Next ["+jn@->name$+"]")
+				IF jn@->basedir%=dir%
+					obj@=jn@->connect@(JN_DIR_BASE)
+				ELSE
+					obj@=jn@->connect@(JN_DIR_NOR)
+				ENDIF
+			ELSE
+				c@=obj@
+//				printmessage:("Next ["+c@->name$+"]")
+				IF c@->dirchange%=1
+					dir%=oppositedir:(dir%)
+				ENDIF
+				obj@=c@->connect@(dir%)
+			ENDIF
+			
+			// Examine next object
+			IF PEEKW(obj@)=TYPE_CIRCUIT
+				c@=obj@
+//				printmessage:("Examine ["+c@->name$+"]")
+				// Kan reserveren
+				IF canlockcircuitbysignal:(c@,dir%,s@)<>CANLOCK_YES
+//					printmessage:("Cant lock circuit!")
+					result%=0
+					BREAK
+				ENDIF
+				// Sein is eindsein of doorkoppelbaar
+				IF c@->signal@(dir%)<>NULL
+					tmpsig@=c@->signal@(dir%)
+					IF tmpsig@->route$=end$
+//						printmessage:("Einde gevonden!")
+						result%=1
+						BREAK
+					ELSEIF tmpsig@->route_through%=0
+//						printmessage:("Geen goede route")
+						result%=0
+						BREAK
+					ENDIF
+					IF tmpsig@->type%=SIG_TYPE_MAN
+						s@=tmpsig@
+						IF s@->type%=SIG_TYPE_MAN AND ((s@->mode%=SIG_MODE_AUTO AND deactivate%=0) OR (s@->mode%<>SIG_MODE_AUTO AND deactivate%=1))
+							printmessage:("Ambiguous set/reset")
+							result%=0
+							BREAK
+						ENDIF
+					ENDIF
+				ENDIF
+			ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+				jn@=obj@
+//				printmessage:("Examine ["+jn@->name$+"]")
+				// Kan reserveren
+				IF canlockcircuitbysignal:(obj@,dir%,s@)<>CANLOCK_YES
+//					printmessage:("Cant lock junction!")
+					result%=0
+					BREAK
+				ENDIF
+			ENDIF
+		ENDWH
+		IF result%=1
+			BREAK
+		ENDIF
+		
+		i%+=1
+	ENDWH
+	
+	IF result%=0
+		printmessage:("Automatic route not available")
+		RETURN
+	ENDIF
+
+//	printmessage:("Automatic route available, set route")
+	// Set automatic route
+	// Stap door alle objs
+	// Reserveer als dat nog niet is gedaan
+	// Zet alle seinen op wel/niet automatisch
+	s@=PEEKL(signallist@+2+4*i%)
+	dir%=s@->dir%
+	obj@=s@->link@
+	IF s@->locklist@=NULL
+		s@->locklist@=createlist:
+	ENDIF
+	signals@=createlist:
+	signals@=addptrlist:(signals@,s@)
+	WHILE 1
+		// Find next object
+		IF PEEKW(obj@)=TYPE_JUNCTION
+			jn@=obj@
+//			printmessage:("Next ["+jn@->name$+"]")
+			IF jn@->basedir%=dir%
+				obj@=jn@->connect@(JN_DIR_BASE)
+			ELSE
+				obj@=jn@->connect@(JN_DIR_NOR)
+			ENDIF
+		ELSE
+			c@=obj@
+//			printmessage:("Next ["+c@->name$+"]")
+			IF c@->dirchange%=1
+				dir%=oppositedir:(dir%)
+			ENDIF
+			obj@=c@->connect@(dir%)
+		ENDIF
+		
+		// Examine next object
+		IF PEEKW(obj@)=TYPE_CIRCUIT
+			c@=obj@
+//			printmessage:("Lock ["+c@->name$+"]")
+			IF c@->lockedbysignal@<>s@
+				lockcircuitbysignal:(c@,dir%,s@)
+				s@->locklist@=addptrlist:(s@->locklist@,c@)
+			ENDIF
+			// Sein is eindsein of doorkoppelbaar
+			IF c@->signal@(dir%)<>NULL
+				tmpsig@=c@->signal@(dir%)
+				IF tmpsig@->route$=end$
+//					printmessage:("Einde gevonden!")
+					BREAK
+				ENDIF
+				IF tmpsig@->type%=SIG_TYPE_MAN
+					s@=tmpsig@
+					signals@=addptrlist:(signals@,s@)
+					IF s@->locklist@=NULL
+						s@->locklist@=createlist:
+					ENDIF
+				ENDIF
+			ENDIF
+		ELSEIF PEEKW(obj@)=TYPE_JUNCTION
+			jn@=obj@
+//			printmessage:("Lock ["+jn@->name$+"]")
+			IF jn@->lockedbysignal@<>s@
+				setjunctiondir:(jn@,JN_DIR_NOR)
+				lockcircuitbysignal:(jn@,dir%,s@)
+				s@->locklist@=addptrlist:(s@->locklist@,jn@)
+			ENDIF
+		ENDIF
+	ENDWH
+	
+	num%=PEEKW(signals@)
+	i%=0
+	WHILE i%<num%
+		s@=PEEKL(signals@+2+4*i%)
+		IF deactivate%=0
+			s@->state%=SIG_STATE_ACTIVE
+			s@->mode%=SIG_MODE_AUTO
+		ELSE
+			s@->mode%=SIG_MODE_NOR
+		ENDIF
+		updatesignal:(s@)
+		i%+=1
+	ENDWH
+	FREEALLOC signals@
+	
+	IF deactivate%=0
+		printmessage:("Automatic working enabled!")
+	ELSE
+		printmessage:("Automatic working disabled!")
+	ENDIF
+ENDP

@@ -1,0 +1,13 @@
+// Trainmanager 2 test index
+
+DEBUG Testje
+
+TRAIN __19##
+OR TRAIN 9019##
+	DEBUG Trein ##19##
+	FILE 1900
+END
+
+DEBUG Alleen serie 1900 ingevoerd!
+
+DEBUG Testje af

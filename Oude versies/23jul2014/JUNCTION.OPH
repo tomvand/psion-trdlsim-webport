@@ -1,0 +1,34 @@
+STRUCT junction
+	type%
+	name$(255)
+	state%
+	numtrains%
+	length%
+	speedlim%
+	
+	lockedbysignal@	// addr van signal
+	lockedbytrain%	// true, false
+	
+	connect_name$(3,255)
+	connect@(3)
+	basedir%
+	dir
+	tgt_dir%
+	dirspeed
+	x%
+	y%
+	sprite%
+	defaultdir%
+	
+	pair_name$(255)
+	pair@	// gekoppelde wissel
+	pair_asym% // is 1 als asymmetrisch
+	
+	slip_name$(255)
+	slip@
+	slip_alt@
+	
+	workingdir%
+	
+	trainlist@
+ENDS

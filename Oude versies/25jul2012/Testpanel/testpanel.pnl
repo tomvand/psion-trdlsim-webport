@@ -1,0 +1,575 @@
+! TESTPANEL voor TRDLsim
+;
+; 20 feb 2011
+; Begonnen aan teststation
+; 3 feb 2011
+; Testpanel gemaakt
+
+; Teststation naam
+TEXT Teststation,80,4,C,N
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 904a
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 904a,9A,7,200,40
+	ELEMENT 69,8,5
+	ELEMENT 70,8,0
+	ELEMENT 70,7,5
+	ELEMENT 71,7,3,
+	ELEMENT 72,7,3,
+	ELEMENT 73,7,3
+	ELEMENT 74,7,3
+	ELEMENT 75,7,3
+	ELEMENT 76,7,3
+	ELEMENT 77,7,3
+	ELEMENT 78,7,3
+	ELEMENT 79,7,3
+SIGNAL 16,DN,904a,MAN,71,6,0,71,7,L
+	SYMBOL 72,6,13
+	SYMBOL 73,6,15
+SIGNAL 18,UP,904a,MAN,79,6,0,79,7,R
+	SYMBOL 78,6,16
+TEXT 904a,77,6,R,N
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 904b
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 904b,13,11B,200,40
+	ELEMENT 82,7,3
+	ELEMENT 83,7,3
+	ELEMENT 84,7,3
+	ELEMENT 85,7,3
+	ELEMENT 86,7,3
+	ELEMENT 87,7,3
+	ELEMENT 88,7,3
+	ELEMENT 89,7,3
+	ELEMENT 90,7,3
+	ELEMENT 91,7,4
+	ELEMENT 91,8,1
+	ELEMENT 92,8,4
+SIGNAL 24,DN,904b,MAN,82,6,0,82,7,L
+	SYMBOL 83,6,15
+SIGNAL 26,UP,904b,MAN,90,6,0,90,7,R
+	SYMBOL 89,6,13
+	SYMBOL 88,6,16
+TEXT 904b,84,6,L,N
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 903a
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 903a,11A,7,200,40
+	PLATFORM Tst,3,a,UP
+	ELEMENT 70,9,3
+	ELEMENT 71,9,3
+	ELEMENT 72,9,3
+	ELEMENT 73,9,3
+	ELEMENT 74,9,3
+	ELEMENT 75,9,3
+	ELEMENT 76,9,3
+	ELEMENT 77,9,3
+	ELEMENT 78,9,3
+	ELEMENT 79,9,3
+SIGNAL 14,DN,903a,MAN,71,8,0,71,9,L
+	SYMBOL 72,8,13
+	SYMBOL 73,8,15
+SIGNAL 20,UP,903a,MAN,79,8,0,79,9,R
+	SYMBOL 78,8,16
+TEXT 903a,77,8,R,N
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 903b
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 903b,13,9B,200,40
+	PLATFORM Tst,3,b,DN
+	ELEMENT 82,9,3
+	ELEMENT 83,9,3
+	ELEMENT 84,9,3
+	ELEMENT 85,9,3
+	ELEMENT 86,9,3
+	ELEMENT 87,9,3
+	ELEMENT 88,9,3
+	ELEMENT 89,9,3
+	ELEMENT 90,9,3
+	ELEMENT 91,9,3
+SIGNAL 22,DN,903b,MAN,82,8,0,82,9,L
+	SYMBOL 83,8,15
+SIGNAL 28,UP,903b,MAN,90,8,0,90,9,R
+	SYMBOL 89,8,13
+	SYMBOL 88,8,16
+TEXT 903b,84,8,L
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Kruiswissel tussen sporen 903a/b en 904a/b
+;-----------------------------------------------------------------------------
+--------------------------
+JUNCTION 9A,904a,11B,X911A,DN,50,40,5,N,80,7,3
+JUNCTION 11B,904b,9A,X911B,UP,50,40,5,N,81,7,3
+JUNCTION 11A,903a,9B,X911A,DN,50,40,5,N,80,9,0
+JUNCTION 9B,903b,11A,X911B,UP,50,40,5,N,81,9,0
+JUNCTION X911A,X911B,11A,9A,UP,25,40,0,N,80,8,4
+JUNCTION X911B,X911A,11B,9B,DN,25,40,0,N,81,8,5
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 902
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 902,17B,3A,400,140
+	PLATFORM Tst,2,,N
+	ELEMENT 70,11,3
+	ELEMENT 71,11,3
+	ELEMENT 72,11,3
+	ELEMENT 73,11,3
+	ELEMENT 74,11,3
+	ELEMENT 75,11,3
+	ELEMENT 76,11,3
+	ELEMENT 77,11,3
+	ELEMENT 78,11,3
+	ELEMENT 79,11,3
+	ELEMENT 80,11,3
+	ELEMENT 81,11,3
+	ELEMENT 82,11,3
+	ELEMENT 83,11,3
+	ELEMENT 84,11,3
+	ELEMENT 85,11,3
+	ELEMENT 86,11,3
+	ELEMENT 87,11,3
+	ELEMENT 88,11,3
+	ELEMENT 89,11,3
+	ELEMENT 90,11,3
+	ELEMENT 91,11,3
+SIGNAL 12,DN,902,MAN,71,10,0,76,11,L
+	SYMBOL 72,10,13
+	SYMBOL 73,10,15
+SIGNAL 30,UP,902,MAN,91,10,0,88,11,R
+	SYMBOL 90,10,13
+	SYMBOL 89,10,16
+TEXT 902,80,10,L,I
+SYMBOL 74,10,6
+SYMBOL 75,10,6
+SYMBOL 76,10,6
+SYMBOL 77,10,6
+SYMBOL 78,10,6
+SYMBOL 79,10,6
+SYMBOL 83,10,6
+SYMBOL 84,10,6
+SYMBOL 85,10,6
+SYMBOL 86,10,6
+SYMBOL 87,10,6
+SYMBOL 88,10,6
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 901
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 901,17A,5,400,140
+	PLATFORM Tst,1,,N
+	ELEMENT 72,13,3
+	ELEMENT 73,13,3
+	ELEMENT 74,13,3
+	ELEMENT 75,13,3
+	ELEMENT 76,13,3
+	ELEMENT 77,13,3
+	ELEMENT 78,13,3
+	ELEMENT 79,13,3
+	ELEMENT 80,13,3
+	ELEMENT 81,13,3
+	ELEMENT 82,13,3
+	ELEMENT 83,13,3
+	ELEMENT 84,13,3
+	ELEMENT 85,13,3
+	ELEMENT 86,13,3
+	ELEMENT 87,13,3
+	ELEMENT 88,13,3
+	ELEMENT 89,13,3
+	ELEMENT 90,13,3
+SIGNAL 10,DN,901,MAN,73,14,1,76,13,L
+	SYMBOL 74,14,14
+	SYMBOL 75,14,17
+SIGNAL 32,UP,901,MAN,91,14,1,88,13,R
+	SYMBOL 90,14,14
+	SYMBOL 89,14,18
+TEXT 901,80,12,L,N
+
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 905
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 905,,5,300,40
+	PLATFORM Tst,5,,N
+	ELEMENT 71,14,1
+	ELEMENT 72,14,4
+	ELEMENT 72,15,1
+	ELEMENT 73,15,3
+	ELEMENT 74,15,3
+	ELEMENT 75,15,3
+	ELEMENT 76,15,3
+	ELEMENT 77,15,3
+	ELEMENT 78,15,3
+	ELEMENT 79,15,3
+	ELEMENT 80,15,3
+	ELEMENT 81,15,3
+	ELEMENT 82,15,3
+SIGNAL 8,DN,905,MAN,73,16,1,73,15,L
+	SYMBOL 74,16,14
+	SYMBOL 75,16,17
+BUFFER B905,UP,905,82,15,R
+TEXT 905,79,14,R,I
+SYMBOL 76,14,6
+SYMBOL 80,14,6
+SYMBOL 81,14,6
+SYMBOL 82,14,6
+SYMBOL 83,14,6
+SYMBOL 84,14,6
+SYMBOL 85,14,6
+SYMBOL 86,14,6
+SYMBOL 87,14,6
+SYMBOL 88,14,6
+SYMBOL 83,15,20
+
+;-----------------------------------------------------------------------------
+--------------------------
+Wisselstraat links van station
+;-----------------------------------------------------------------------------
+--------------------------
+JUNCTION 7,J1A7,903a,904a,DN,50,40,5,N,69,9,0
+CIRCUIT J1A7,7,1A,50,40
+	ELEMENT 68,9,3
+JUNCTION 1A,AZ1,J1A7,J1,DN,50,80,5,N,67,9,3
+CIRCUIT J1,1B,1A,25,40
+	ELEMENT 67,10,1
+	ELEMENT 68,10,4
+JUNCTION 1B,3A,MN1,J1,UP,25,140,5,N,68,11,0
+JUNCTION 3A,1B,902,J3,DN,25,140,5,N,69,11,3
+SYMBOL 68,12,9
+SYMBOL 69,10,10
+CIRCUIT J3,3B,3A,25,40
+	ELEMENT 69,12,1
+	ELEMENT 70,12,4
+JUNCTION 3B,5,AN1,J3,UP,25,140,5,N,70,13,0
+JUNCTION 5,3B,901,905,DN,25,140,5,N,71,13,3
+SYMBOL 70,14,9
+SYMBOL 71,12,10
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Baanvak MN
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT MN1,1B,MN2,1500,140
+; 59-67
+	ELEMENT 59,11,3
+	ELEMENT 60,11,3
+	ELEMENT 61,11,3
+	ELEMENT 62,11,3
+	ELEMENT 63,11,3
+	ELEMENT 64,11,3
+	ELEMENT 65,11,3
+	ELEMENT 66,11,3
+	ELEMENT 67,11,3
+SIGNAL 4,UP,MN1,MAN,66,10,0,66,11,R
+	SYMBOL 65,10,13
+	SYMBOL 64,10,16
+SIGNAL 42,DN,MN1,AUTO,59,10,0,59,11,L
+	SYMBOL 60,10,13
+	SYMBOL 61,10,15
+TEXT MN,63,10,R,N
+
+CIRCUIT MN2,MN1,MN3,1500,140
+; 52-58
+	ELEMENT 52,11,3
+	ELEMENT 53,11,3
+	ELEMENT 54,11,3
+	ELEMENT 55,11,3
+	ELEMENT 56,11,3
+	ELEMENT 57,11,3
+	ELEMENT 58,11,3
+SIGNAL 44,UP,MN2,AUTO,58,10,0,58,11,R
+	SYMBOL 57,10,13
+	SYMBOL 56,10,16
+SIGNAL 50,DN,MN2,AUTO,52,10,0,52,11,L
+	SYMBOL 53,10,13
+	SYMBOL 54,10,15
+
+CIRCUIT MN3,MN2,MN,1500,140
+; 45-51
+	ELEMENT 45,11,3
+	ELEMENT 46,11,3
+	ELEMENT 47,11,3
+	ELEMENT 48,11,3
+	ELEMENT 49,11,3
+	ELEMENT 50,11,3
+	ELEMENT 51,11,3
+SIGNAL 52,UP,MN3,AUTO,51,10,0,51,11,R
+	SYMBOL 50,10,13
+	SYMBOL 49,10,16
+;SIGNAL 58,DN,MN3,AUTO,45,10,0,45,11,L
+;	SYMBOL 46,10,13
+;	SYMBOL 47,10,15
+PORTAL PMN,DN,MN3,45,11,L
+	SYMBOL 44,11,25
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Baanvak AN
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT AN1,3B,AN2,1500,140
+; 59-69
+	ELEMENT 59,13,3
+	ELEMENT 60,13,3
+	ELEMENT 61,13,3
+	ELEMENT 62,13,3
+	ELEMENT 63,13,3
+	ELEMENT 64,13,3
+	ELEMENT 65,13,3
+	ELEMENT 66,13,3
+	ELEMENT 67,13,3
+	ELEMENT 68,13,3
+	ELEMENT 69,13,3
+SIGNAL 6,UP,AN1,MAN,66,14,1,66,13,R
+	SYMBOL 65,14,14
+	SYMBOL 64,14,18
+SIGNAL 40,DN,AN1,AUTO,59,14,1,59,13,L
+	SYMBOL 60,14,14
+	SYMBOL 61,14,17
+TEXT AN,63,12,R,N
+
+CIRCUIT AN2,AN1,AN3,1500,140
+; 52-58
+	ELEMENT 52,13,3
+	ELEMENT 53,13,3
+	ELEMENT 54,13,3
+	ELEMENT 55,13,3
+	ELEMENT 56,13,3
+	ELEMENT 57,13,3
+	ELEMENT 58,13,3
+SIGNAL 46,UP,AN2,AUTO,58,14,1,58,13,R
+	SYMBOL 57,14,14
+	SYMBOL 56,14,18
+SIGNAL 48,DN,AN2,AUTO,52,14,1,52,13,L
+	SYMBOL 53,14,14
+	SYMBOL 54,14,17
+
+CIRCUIT AN3,AN2,AN,1500,140
+; 45-51
+	ELEMENT 45,13,3
+	ELEMENT 46,13,3
+	ELEMENT 47,13,3
+	ELEMENT 48,13,3
+	ELEMENT 49,13,3
+	ELEMENT 50,13,3
+	ELEMENT 51,13,3
+SIGNAL 54,UP,AN3,AUTO,51,14,1,51,13,R
+	SYMBOL 50,14,14
+	SYMBOL 49,14,18
+;SIGNAL 56,DN,AN3,AUTO,45,14,1,45,13,L
+;	SYMBOL 46,14,14
+;	SYMBOL 47,14,17
+PORTAL PAN,DN,AN3,45,13,L
+	SYMBOL 44,13,25
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Baanvak AZ
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT AZ1,1A,AZ2,1000,80
+	ELEMENT 66,9,3
+	ELEMENT 65,9,1
+	ELEMENT 65,8,4
+	ELEMENT 64,8,1
+	ELEMENT 64,7,4
+	ELEMENT 63,7,3
+	ELEMENT 62,7,3
+	ELEMENT 61,7,3
+	ELEMENT 60,7,3
+	ELEMENT 59,7,3
+	ELEMENT 58,7,3
+	ELEMENT 57,7,3
+SIGNAL 2,UP,AZ1,MAN,63,8,1,63,7,R
+	SYMBOL 62,8,14
+	SYMBOL 61,8,18
+PORTAL PAZ,DN,AZ1,57,7,L
+	SYMBOL 56,7,25
+TEXT AZ,60,6,R,N
+;SYMBOL 56,7,3
+;SYMBOL 55,7,3
+;SYMBOL 54,7,3
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Wisselstraat rechts van station
+;-----------------------------------------------------------------------------
+--------------------------
+JUNCTION 13,15A,903b,904b,UP,25,40,5,N,92,9,0
+JUNCTION 15A,13,903c,J15,DN,25,40,5,N,93,9,3
+SYMBOL 92,10,9
+SYMBOL 93,8,10
+CIRCUIT J15,15B,15A,50,40
+	ELEMENT 93,10,1
+	ELEMENT 94,10,4
+JUNCTION 15B,J15B19A,J15B17B,J15,UP,50,140,5,N,94,11,0
+CIRCUIT J15B19A,19A,15B,50,40
+	ELEMENT 95,11,3
+JUNCTION 19A,J15B19A,NN1,J19,DN,50,140,5,N,96,11,3
+CIRCUIT J19,19B,19A,50,40
+	ELEMENT 96,12,1
+	ELEMENT 97,12,4
+JUNCTION 19B,BN1,J17A19B,J19,UP,50,140,5,N,97,13,0
+CIRCUIT J17A19B,19B,17A,250,140
+	ELEMENT 96,13,3
+	ELEMENT 95,13,3
+	ELEMENT 94,13,3
+	ELEMENT 93,13,3
+	ELEMENT 92,13,3
+JUNCTION 17A,901,J17A19B,J17,DN,50,140,5,N,91,13,0
+CIRCUIT J17,17B,17A,50,40
+	ELEMENT 91,12,5
+	ELEMENT 92,12,0
+JUNCTION 17B,J15B17B,902,J17,UP,50,140,5,N,92,11,3
+CIRCUIT J15B17B,15B,17B,50,140
+	ELEMENT 93,11,3
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Baanvak BN
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT BN1,BN2,19B,1500,140
+	ELEMENT 98,13,3
+	ELEMENT 99,13,3
+	ELEMENT 100,13,3
+	ELEMENT 101,13,3
+	ELEMENT 102,13,3
+	ELEMENT 103,13,3
+	ELEMENT 104,13,3
+	ELEMENT 105,13,3
+SIGNAL 36,DN,BN1,MAN,98,14,1,98,13,L
+	SYMBOL 99,14,14
+	SYMBOL 100,14,17
+SIGNAL 62,UP,BN1,AUTO,105,14,1,105,13,R
+	SYMBOL 104,14,14
+	SYMBOL 103,14,18
+TEXT BN,101,12,L,N
+
+CIRCUIT BN2,BN3,BN1,1500,140
+	ELEMENT 106,13,3
+	ELEMENT 107,13,3
+	ELEMENT 108,13,3
+	ELEMENT 109,13,3
+	ELEMENT 110,13,3
+	ELEMENT 111,13,3
+	ELEMENT 112,13,3
+SIGNAL 64,DN,BN2,AUTO,106,14,1,106,13,L
+	SYMBOL 107,14,14
+	SYMBOL 108,14,17
+SIGNAL 70,UP,BN2,AUTO,112,14,1,112,13,R
+	SYMBOL 111,14,14
+	SYMBOL 110,14,18
+
+CIRCUIT BN3,BN,BN2,1500,140
+	ELEMENT 113,13,3
+	ELEMENT 114,13,3
+	ELEMENT 115,13,3
+	ELEMENT 116,13,3
+	ELEMENT 117,13,3
+	ELEMENT 118,13,3
+	ELEMENT 119,13,3
+SIGNAL 72,DN,BN3,AUTO,113,14,1,113,13,L
+	SYMBOL 114,14,14
+	SYMBOL 115,14,17
+;SIGNAL 78,UP,BN3,AUTO,119,14,1,119,13,R
+;	SYMBOL 118,14,14
+;	SYMBOL 117,14,18
+PORTAL PBN,UP,BN3,119,13,R
+	SYMBOL 120,13,24
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Baanvak NN
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT NN1,NN2,19A,1500,140
+	ELEMENT 97,11,3
+	ELEMENT 98,11,3
+	ELEMENT 99,11,3
+	ELEMENT 100,11,3
+	ELEMENT 101,11,3
+	ELEMENT 102,11,3
+	ELEMENT 103,11,3
+	ELEMENT 104,11,3
+	ELEMENT 105,11,3
+SIGNAL 38,DN,NN1,MAN,98,10,0,98,11,L
+	SYMBOL 99,10,13
+	SYMBOL 100,10,15
+SIGNAL 60,UP,NN1,AUTO,105,10,0,105,11,R
+	SYMBOL 104,10,13
+	SYMBOL 103,10,16
+TEXT NN,101,10,L,N
+
+CIRCUIT NN2,NN3,NN1,1500,140
+	ELEMENT 106,11,3
+	ELEMENT 107,11,3
+	ELEMENT 108,11,3
+	ELEMENT 109,11,3
+	ELEMENT 110,11,3
+	ELEMENT 111,11,3
+	ELEMENT 112,11,3
+SIGNAL 66,DN,NN2,AUTO,106,10,0,106,11,L
+	SYMBOL 107,10,13
+	SYMBOL 108,10,15
+SIGNAL 68,UP,NN2,AUTO,112,10,0,112,11,R
+	SYMBOL 111,10,13
+	SYMBOL 110,10,16
+
+CIRCUIT NN3,NN,NN2,1500,140
+	ELEMENT 113,11,3
+	ELEMENT 114,11,3
+	ELEMENT 115,11,3
+	ELEMENT 116,11,3
+	ELEMENT 117,11,3
+	ELEMENT 118,11,3
+	ELEMENT 119,11,3
+SIGNAL 74,DN,NN3,AUTO,113,10,0,113,11,L
+	SYMBOL 114,10,13
+	SYMBOL 115,10,15
+;SIGNAL 76,UP,NN3,AUTO,119,10,0,119,11,R
+;	SYMBOL 118,10,13
+;	SYMBOL 117,10,16
+PORTAL PNN,UP,NN3,119,11,R
+	SYMBOl 120,11,24
+
+;-----------------------------------------------------------------------------
+--------------------------
+; Spoor 903c
+;-----------------------------------------------------------------------------
+--------------------------
+CIRCUIT 903c,,15A,100,40
+	ELEMENT 94,9,3
+	ELEMENT 95,9,3
+	ELEMENT 96,9,3
+	ELEMENT 97,9,3
+	ELEMENT 98,9,3
+	ELEMENT 99,9,3
+	ELEMENT 100,9,3
+SIGNAL 34,DN,903c,MAN,94,8,0,94,9,L
+	SYMBOL 95,8,15
+UNPROTECTED U903c,UP,903c,100,9,R
+SYMBOL 101,9,3
+SYMBOL 102,9,3
+SYMBOL 103,9,3
+SYMBOL 104,9,20
+TEXT 903c,96,8,L,N
