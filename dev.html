@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>TRDLsim - renderer spike (Phase 0)</title>
+<style>
+html,body{margin:0;padding:0;background:#404040;}
+#screen{display:block;width:1280px;height:480px;image-rendering:pixelated;margin:24px auto;}
+</style>
+</head>
+<body>
+<canvas id="screen" width="640" height="240"></canvas>
+<script>
+"use strict";
+/* ============================================================================
+ * TRDLsim webport - Phase 0 renderer spike (dev.html)
+ *
+ * Proves the graphics layer before translating any game logic:
+ *   - EPOC window system: gCREATE/gUSE/gCLOSE/gVISIBLE/gORDER/gSETWIN,
+ *     offscreen window buffers composited in z-order (rank 1 = topmost,
+ *     KgRankForeground=1), white-filled on creation, drawing clipped to the
+ *     window rect.
+ *   - g* primitives used by TRDLsim: gAT gMOVE gCLS gCOPY(3) gSCROLL gPRINT
+ *     gPRINTB gFONT gSTYLE gCOLOR gLINEBY gBORDER gIPRINT gLOADBIT gWIDTH
+ *     gHEIGHT gORIGINX gORIGINY gUPDATE gORDER.
+ *   - Bitmap fonts: KFontCourierNormal8 (gFONT 4) + KFontArialNormal15
+ *     (window default / gIPRINT), per-window font+style+colour state.
+ *   - A scene assembled from the real panel data (PANEL\DenHaagHS) and the
+ *     real console/telephone/clock/score layout from CONSOLE.OPP/TRDLsim.opp.
+ *
+ * Semantics are pinned from OpoLua (github.com/inseven/opolua, EPOC32-faithful
+ * reimplementation); the important decisions are repeated as comments below:
+ *   - gPRINT uses baseline coords: text top = y - font.ascent.
+ *   - gPRINTB fills [pos.x, pos.y-ascent-top, width, top+texth+bottom] with
+ *     the background colour (KgModeClear) then draws text; pos unchanged.
+ *     align: 1=right, 2=left, 3=centre (align 0/undefined behaves as left).
+ *     NOTE: these gPRINTB align constants differ from the game's own
+ *     TEXT_ALIGN_* constants (1=left) - the sources pass literal numbers.
+ *   - gCOPY modes: 0=set(OR) 1=clear(AND NOT) 2=invert(XOR) 3=replace.
+ *     TRDLsim only ever passes mode 3 (verified across all sources); other
+ *     modes are quarantined with a throw.
+ *   - gAT/gMOVE move the drawing position; gCOPY draws at the position and
+ *     does NOT advance it (only gPRINT advances pos.x by text width).
+ *   - gBORDER/gXBORDER 9-slice: inset = min(min(w,h)/3, 11) (Border.swift),
+ *     pattern files named "%05X" of btype; interior transparent.
+ *     gBORDER 0 -> 00000.png (thin frame); gIPRINT box uses
+ *     gXBORDER(2,0x94) -> 20094.png.
+ *   - gORDER(id,pos): pos is a rank, 1=topmost, 32767=background.
+ *   - Bold = double strike (glyph drawn at x and x+1, advance chw+1).
+ *     Mono (style 16) = all glyphs advance by width of 'O'.
+ *     DoubleHeight (style 8) = each glyph row drawn twice.
+ *     Italic (style 32) = OpoLua's Lua path does not shear glyphs; native
+ *     backends may. 1px top-half shear here is an approximation (comment
+ *     only, style used by "/" console messages).
+ *   - Text glyph source rect: (ch%32)*maxwidth, (ch/32)*charh in the atlas;
+ *     font PNGs are 1-bit (0=black glyph, 1=white bg) -> alpha mask, glyph
+ *     pixels drawn in the current colour, background pixels transparent.
+ *   - New windows/bitmap contexts start white (EPOC erases to background).
+ *
+ * OPL variable suffixes (% & $) are dropped - not valid JS identifiers;
+ * procedure/function identifiers are otherwise verbatim (gCOPY, drawtext4x8,
+ * printmessage, ...).  Dutch source comments are kept where the code is a
+ * direct port.
+ *
+ * Run: open this file in a browser (assets are inlined base64, works from
+ * file://), or headless:
+ *   node tmp/spikeharness/run.js <repo>/dev.html [out.png]
+ * ========================================================================== */
+
+const SCREEN_W = 640, SCREEN_H = 240;   // Series 5 virtual screen (layout math exact)
+
+// ---- TRDLsim.opp #DEFINEs used by the scene ----
+const TILE_WIDTH = 4, TILE_HEIGHT = 8;
+const CONSOLE_WIDTH = 40, CONSOLE_HEIGHT = 6;
+const STATE_FREE = 0, STATE_RESERVED = 1, STATE_BLOCKED = 2;
+const SIG_ASPECT_RED = 0, SIG_ASPECT_YELLOW = 1, SIG_ASPECT_GREEN = 2;
+const TEXT_ALIGN_LEFT = 1, TEXT_ALIGN_CENTER = 2, TEXT_ALIGN_RIGHT = 3;
+const TEXT_STYLE_NORMAL = 0, TEXT_STYLE_INVERTED = 1;
+// #DEFINE BMP_*_PATH - the port maps the original MBM paths to the extracted
+// PNGs (same bitmaps, see build notes: MBM -> PNG extraction).
+const BMP_ELEMENT_PATH = "element", BMP_JUNCTION_PATH = "junction",
+      BMP_TEXT4x8_PATH = "text4x8", BMP_SYMBOL_PATH = "symbol",
+      BMP_SIGNAL_PATH = "signal";
+
+// ============================================================================
+// Font metrics - embedded from assets/font_*.json (source of truth for build)
+// ============================================================================
+const COURIER_W = "0,0,0,0,0,0,6,6,0,6,0,6,6,0,6,6,6,0,0,0,6,0,0,0,0,0,0,0,0,0,0,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,0,6,0,6,6,6,6,6,6,6,6,6,6,6,0,6,0,0,6,6,6,6,6,6,6,6,6,6,6,6,0,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6";
+const ARIAL_W = "0,0,0,0,0,0,9,7,0,10,0,10,10,0,12,6,6,0,0,0,10,0,0,0,0,0,0,0,0,0,0,9,6,6,8,9,9,15,12,5,6,6,7,10,5,6,5,5,9,9,9,9,9,9,9,9,9,9,6,6,10,10,10,10,17,12,12,12,12,11,10,13,11,6,9,12,10,14,11,13,11,13,12,11,10,11,11,16,11,12,10,6,5,6,10,9,5,9,10,9,10,10,6,10,10,4,5,9,4,14,10,10,10,10,7,9,6,10,10,13,9,10,10,7,5,7,10,0,9,0,4,9,6,12,9,9,6,17,11,6,17,0,10,0,0,4,4,6,6,6,9,17,6,17,9,6,16,0,10,12,6,6,9,9,9,12,4,9,6,13,6,9,10,6,13,6,7,10,6,6,6,9,9,5,6,6,6,9,14,14,14,10,12,12,12,12,12,12,17,12,11,11,11,11,5,5,5,5,12,11,13,13,13,13,13,10,13,11,11,11,11,12,11,10,9,9,9,9,9,9,15,9,10,10,10,10,4,4,4,4,9,10,10,10,10,10,10,10,10,10,10,10,10,10,10,10";
+
+function makeFont(name, charh, ascent, maxwidth, widthsCsv, mask) {
+  return {
+    name, charh, ascent, maxwidth,
+    widths: widthsCsv.split(",").map(Number),
+    mask,                       // canvas: white glyph pixels (alpha), rest transparent
+    tint: new Map(),            // colour key -> tinted atlas canvas
+  };
+}
+
+// ============================================================================
+// Assets (base64 data-URIs: no fetch/XHR, works from file:// and offline;
+// build.py will generate this block for the real game)
+// ============================================================================
+const ASSET_B64 = {
+  element: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAiklEQVR42q2SXQ7AIAiDvST3Pwpb5rYYoJQofTH+7Gu1G6oqIrron8ojrWm0gcKjc7EfJIuyqyGFIGRcAoUveApC5fSBbs3hfbNvalZ4a20gf9SjjXgcBPK7ASjZQF8iYw4y94pBSQu5P4+zCTJdjEjV/6gTFLOBeJxTUOZQYNWi1kG8BeDP4+yBLpkyo5W4Eg2FAAAAAElFTkSuQmCC",
+  junction: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAhElEQVR42t2SUQ7AIAhDvaT3Pwpb1IDBiozpPtav4pqnqyYiykVUNPNKfaaaFAaxGigjqbTB4tEFGj+dBME/fwvyFw/KDoP09d8SN/Fqs7rCGRljIM2Fb6QH8QjpYjwgGDgGGo+94UTO4tdlPwKB618KNqgC34LgOzJW/gayW3T2uhN0AWfuiKLT2WRpAAAAAElFTkSuQmCC",
+  signal: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAgCAIAAACgkq6HAAAAYklEQVR42sVRQQ7AIAjjk3ySTzpiDINKY3ZY7EloU1uVQSA4TyAhGUXFQEV4+b5tUn0naA9VNbMmom+dWylDhT1CdbvHS0PE8mNZXnqAz789/MXiwAtmFTaPAa36uGB1jvsAFJUh+9iSJA8AAAAASUVORK5CYII=",
+  symbol: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALAAAAAWCAIAAADvkIH6AAACaElEQVR42u1aW3LDMAjUJXvJXrL98IxH4bEsCDluYz48GcWSEayWxcn4abKvyfSI/vZi2/posbJ+0DEyxjhHvM+hfU9W2zXOy9BzzpFUEMXSYOK+xJiRPQYxUmevwFfC/zMr7wKEGcl50EwuzsuHAkL7gwEhvtWBehdD4EdXANFFuam6QN4j8jqbmXgGEN4BmO04fMcHj1GygBDuzRs5x4cyfb8uGR7Q9WaZmN8aEB4CsoDAOoZkAjF9Bg3JECli81jE1BBePJsBASQJPmE1LbYYQUC84gx5+QtLg0aPh7A7AMJkjqWS8Y8BgUvALBiB5rgzIADoezREoe3Mzvq7rendAIG7j6DtTElcsCWhjHrXvHKdHffv2Ms+Px97DPZvj32yjeyLEZNhPELLcppepOCemG5+wAysffCIl9977U0UuSYZ7TmeQLjUMRFusgAIEwo1YIErswvw9OxSfD7wdgopuBoQAKRdJ7uXIciDG6IBsEU4i98UlpDZaJuvRzsBAXBXWFB70ssQJALMMhHSGJObFYbIclWdctY1xGKZNDVELXY1DWE+1ztJWjaRh69FQ4Q77QHEY48VGQLcaZZnsrDxMsXrR7Iegj4i9N/7oTK7nZZQt787eIms+WssWf+8UspfU32HNxfHEUs8M8eg3KSKUbbkkz1OYcEEQ4QIAHjEDAGCgjEOinRY48WVkQv6Lwih2mAQFjYmXkzECnhBb0qur/HAWAAEKap5Wc5zD3N6wv4Fk014VPgeJwQNyCtPurW+b2D6zZaMsPzrE8DrkgJDeD4wza0nWUxSAb7xDBFGPtQQfIfl2S8SBUOb14Bw4AAAAABJRU5ErkJggg==",
+  text4x8: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAWwAAAAQCAIAAAC9atLgAAADSElEQVR42u2bwW4DIQxE9/9/enurksCM3xg2lSp8iFqSgNfY47Eh133kyJEjC3JNhq7r49X8Ox03f78Orqou5hzHf/UctZq+pcY36l+u9Tr4Yerpd8d5zD6avR4f1s8z6kn0VzNHr9PnhVs/3YtykH8lcnjlwE/F/O75OyByvQvxMzX/yiOpRUlIEHTwTuz3Xs3mNSlXLMfLtVIQ2RXwBuVXZuN7MdUE7hdJYOmzK094CEQImMIomyQDaNAROGDweB9qQ4miSKWTjYbwqcyv1WMZyg5GN7WpbbY1ZZTlWu2AL+3JsxGnvb2YUYENOZqfJ2IiKdUyvrQ9MbzZIQUR7q/cRuqLo40iEDEBwx1CMZ0eVySgtouJbC9nINiN443sXZaTPJNxECEgbkqzEqCJ/VUS6pV7PCmmCeDtA6lxpw0RzylIORNtPC8NiJ9FINLoxXi21cT+ZRDprdXLcgRESPBExl8HkW/a37CMFCxK/99uf8pEfEYihKLdZ4qykNIzyhJpvUZA0M8ZOYfZbD8nzEil43pb9bIiATgP0KQMmTJrwzJUT4Gsy0uwFOgJaCrlSUshtf+zfeAjR478e7mOHDlyZLMoLurvhphuk/rAFj3HOT35V71VUkRs1L9RsJDbGaTTWR7Pk3fv6sZK2RXaeEAA1VB7p84fyfapwcjhlQM/GuB/DCKkHQUdd+WRomMCM6LUIN2s0ofMu2n73Tx1+XcbRHYFvEH5e+2mGdwLdcuJ7BdJYOmzK094KMgJmMIoU9302qDk0BeCepQl4C5yBuRPbckkpaqE0ZTA56lQeZugZFtTRlmutXLW2AORkg6XTpjGjApsyNH8PBETSamW74zuTQyFbT2IcH/lNipvtfVAxAQMdwhzs6vBFQmo7WIi28uZxkXhdvYmNzJgJuMgQkC8PGcxAE3sb86zenf8NoL4Uml/4x/LEGbouy1pRUrKFk74oyII9mI82+ph/zqI9NbqZTkCIiR4IuOvg8g37e8vJURgUfr/E/an9eGNf5TBm6BRMidZ6LJ3nGCWSOs1AoJ+zsg5zGb7OWFGItdJSZaOsiIBuAvc4PBlyJRZG5ahegpkXV6CpUBPQFMpT1oKDfsfOXLkSF9+AIDQ/9B9+kA/AAAAAElFTkSuQmCC",
+  font_courier8: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAABAAQAAAABkF0VyAAAEVklEQVR4nHSUX2hbVRzHz8PAgpmpOKRg2/iwBwVdm8Kw0rLr3lbUNx+K0o5SQbCmIcSY2djesUnzIq2sD4LuQRA6aGyqG9xbzZ87lsJ1bDRPbbakza1G7OZtcxvi3Ul3cs/P371Z183WQzg5nA+/3+/7Pef8LgEcNdGed0QD9gexJzMMiKiYOwQIOB+M2A3XPRvPmEH4L7BOYwSlNog+DYaxBt0RD0aE4cAgB7f2QArFUMNOYz2xX0UwdqMua4oNssnSg/ahLEqHbRv88nZYSzMAJveM/2VtSxpQZhFQNpZToCUjNlCCq91sea267GIITNovaukN7qFy0rpYiMgeUCCMqjYWZ0FLYQSVExYthGUFll2oStGjdwVNYUbdyLYM/9FLl79glKEq0PHsUK4Gj8+Q/p/BqiIAyXZWXM2BLteRKd3rbt45f/P4pTNhLQlEToxKhVFZ8RX74pI+OleI5z4IawmRXOk3pG4jqgwX5xAEy+sfG4PUUIB885JfYltyYiQ/F5+6Z9kg5YDZAqYqywlfXj+R/rtcLpq5RJgiSF6vuJ6vdLmWLvT97HlhSD1lzrQ4QH1S5/QjuUy4TrRd2AQQ0pvT+5xpIhDDAsoFBe/K2dMc53g9BHoDatvOdPen2+9Vrrza+eV38a/PvOGA9bh0zycrofKzo/k1o1iYWy2gc4VA24J0dBuvqBwbza9XiujjlKHlRcIxwvrdjoiNqm28uB7IpWQnVVMg0zTe5f7w/A9e7c5Q6YQ5c65Rwx4lqNl/Ubc91wVHrgp14KxsiWA9eqL113EdIglgCFYmIMMBJnRskdUpAP4ncUMF6gF+W4jVBEiZCwDxH4Vo7SRRnAjewz5iTioBeIyOsBBGOGAt7OdOhe63oB4Z5qxRo2J1yDFL2TvEhN9KEBUrDzJ+J5KpCY/2a+GZmpeAtbnA2WH9watg1RoG8dkZ+yDpH3uXrrZjhmDu800NE/ZCbxWfKPNHB+5brwD8o2y1V/mKCAkxvYsRCVVyl+v3QxdNAcYZXwlCUp+9HEFgyMqDuqE/PKbAuU1+VwSPeWwI+yPpmzxaszp0ZtpyOZ4gmKViB4F0JtK2zj0mfoPqHuD2Get02oeNg+1aeiyf7wrZRjtrxYc5BVtN14omzFvGvMgmWE6jxEiFoN9rjIGREt2DLHcW1JQJizqZbBmKXi4faT59oellaSugtvp+yri63hkhuYFQ7n1/mhlGmr04Ev9VvzZX8MkDMaK2BtQWY6q7hECK7YHUPJEKPikfb0RItxDMf4sg6SOdGVfnDW+jxnOfYA1R7a1mW2423tVT99G4SPRh2j6Kpr0YsH1wTheumehjBM7aJvA3lbZ9sHEdIvgBwIxvYuoALraxV1ojS5f6jv+2RKg2TosoJo6qJgu4UK6izoKv4aMDJSH4zAbf2z56go6P1XLDhwMU28ciI2gj0+TFGYO+um3XUF+7eitCD/dR78z8CwAA//8DAK2jp9a1DSL/AAAAAElFTkSuQmCC",
+  font_arial15: "data:image/png;base64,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",
+  border_thin: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAAeCAQAAADEWIV3AAAAQ0lEQVR4nOzWsQkAQAhD0ey/dA5RboOk+gTEKg87ZVlyLte/SyrTHiYqd4CAgICAgICAgFSRypv6rVBmPAAAAP//AwCw2tZw1YTB1wAAAABJRU5ErkJggg==",
+  border_info: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAAeCAYAAABuUU38AAAAAXNSR0IArs4c6QAAALBlWElmTU0AKgAAAAgABQEaAAUAAAABAAAASgEbAAUAAAABAAAAUgExAAIAAAAYAAAAWgEyAAIAAAAUAAAAcodpAAQAAAABAAAAhgAAAAAAAAEgAAAAAQAAASAAAAABRmx5aW5nIE1lYXQgQWNvcm4gNi42LjQAMjAyMToxMjowNyAyMDo1NjowNQAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAMqADAAQAAAABAAAAHgAAAACw7c+fAAAACXBIWXMAACxLAAAsSwGlPZapAAACdGlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iWE1QIENvcmUgNi4wLjAiPgogICA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPgogICAgICA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIgogICAgICAgICAgICB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iCiAgICAgICAgICAgIHhtbG5zOnRpZmY9Imh0dHA6Ly9ucy5hZG9iZS5jb20vdGlmZi8xLjAvIj4KICAgICAgICAgPHhtcDpDcmVhdG9yVG9vbD5GbHlpbmcgTWVhdCBBY29ybiA2LjYuNDwveG1wOkNyZWF0b3JUb29sPgogICAgICAgICA8eG1wOk1vZGlmeURhdGU+MjAyMS0xMi0wN1QyMDo1NjowNTwveG1wOk1vZGlmeURhdGU+CiAgICAgICAgIDx0aWZmOllSZXNvbHV0aW9uPjI4ODwvdGlmZjpZUmVzb2x1dGlvbj4KICAgICAgICAgPHRpZmY6Q29tcHJlc3Npb24+NTwvdGlmZjpDb21wcmVzc2lvbj4KICAgICAgICAgPHRpZmY6WFJlc29sdXRpb24+Mjg4PC90aWZmOlhSZXNvbHV0aW9uPgogICAgICA8L3JkZjpEZXNjcmlwdGlvbj4KICAgPC9yZGY6UkRGPgo8L3g6eG1wbWV0YT4KZmdqLwAAAKtJREFUWAntmMEKwCAMQ3XsF/Un/ciuFZRdcvESCxnIpCBN8/SSWkoxX+m/JyYws7SrtTYhvAvFGGNt0/z/mvcgob73XtNM4UKdxn4W82plEo+0ahDkDKsuIiznUV8RQc6w6iLCch71FRHkDKsuIiznUV8RQc6w6iLCch71FRHkDKsuIiznUV8RQc6w6jvXirDrnxOxBJ32nVfLg7nT89eci2Rxp3XXqDoQ8gHEoZu16MrUagAAAABJRU5ErkJggg==",
+};
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = e => reject(new Error("failed to load " + (img.src || src)));
+    img.src = src;
+    if (img.complete && img.naturalWidth) resolve(img);   // sync decode (node stub)
+  });
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c;
+}
+
+function copyToCanvas(img) {
+  const c = makeCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, 0, 0);
+  return c;
+}
+
+// 1-bit font atlas -> alpha mask (glyph px opaque white, bg transparent)
+function buildFontMask(img) {
+  const c = copyToCanvas(img);
+  const ctx = c.getContext("2d");
+  const id = ctx.getImageData(0, 0, c.width, c.height);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const grey = d[i];               // PNG bd1: 0=black glyph, 1=white bg
+    d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+    d[i + 3] = grey < 128 ? 255 : 0;
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+
+const BITMAPS = new Map();   // name -> canvas (gLOADBIT drawables)
+const BORDERS = new Map();   // btype -> canvas (gBORDER/gXBORDER patterns)
+let COURIER8 = null, ARIAL15 = null;
+
+async function loadAssets() {
+  const [el, jn, sig, sym, t48, fc, fa, bt, bi] = await Promise.all([
+    loadImage(ASSET_B64.element), loadImage(ASSET_B64.junction),
+    loadImage(ASSET_B64.signal), loadImage(ASSET_B64.symbol),
+    loadImage(ASSET_B64.text4x8), loadImage(ASSET_B64.font_courier8),
+    loadImage(ASSET_B64.font_arial15), loadImage(ASSET_B64.border_thin),
+    loadImage(ASSET_B64.border_info),
+  ]);
+  BITMAPS.set(BMP_ELEMENT_PATH, copyToCanvas(el));
+  BITMAPS.set(BMP_JUNCTION_PATH, copyToCanvas(jn));
+  BITMAPS.set(BMP_SIGNAL_PATH, copyToCanvas(sig));
+  BITMAPS.set(BMP_SYMBOL_PATH, copyToCanvas(sym));
+  BITMAPS.set(BMP_TEXT4x8_PATH, copyToCanvas(t48));
+  COURIER8 = makeFont("KFontCourierNormal8", 8, 7, 6, COURIER_W, buildFontMask(fc));
+  ARIAL15 = makeFont("KFontArialNormal15", 15, 12, 17, ARIAL_W, buildFontMask(fa));
+  BORDERS.set(0, copyToCanvas(bt));           // 00000.png
+  BORDERS.set(0x20094, copyToCanvas(bi));     // 20094.png
+}
+
+// ============================================================================
+// Window / drawable system + g* API
+// ============================================================================
+const css = c => "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")";
+
+let nextId = 1;
+const contexts = new Map();   // id -> context
+let zorder = [];              // bottom -> top (windows only)
+let cur = null;               // current graphics context (gUSE)
+
+function newContext(x, y, w, h, isWindow) {
+  const id = nextId++;
+  const ctx = {
+    id, isWindow, x, y, w, h,
+    canvas: makeCanvas(w, h),
+    visible: true,
+    font: ARIAL15,            // EPOC screen default: KFontArialNormal15
+    style: 0,
+    color: [0, 0, 0],
+    bgcolor: [255, 255, 255],
+    pos: { x: 0, y: 0 },
+  };
+  ctx.c = ctx.canvas.getContext("2d");
+  ctx.c.imageSmoothingEnabled = false;
+  ctx.c.fillStyle = css(ctx.bgcolor);
+  ctx.c.fillRect(0, 0, w, h);   // EPOC erases new windows to white
+  contexts.set(id, ctx);
+  return ctx;
+}
+
+function needCtx(id) {
+  const ctx = contexts.get(id);
+  if (!ctx) throw new Error("invalid window/bitmap handle: " + id);
+  return ctx;
+}
+function useCtx() {
+  if (!cur) throw new Error("no current graphics context (gUSE?)");
+  return cur;
+}
+
+function gCREATE(x, y, w, h, visible, flags) {
+  // flags = colour-mode bits (KgCreate*Mode); no effect on this port.
+  // (w/h are clamped to >=1 like OpoLua does; TRDLsim never passes 0.)
+  const ctx = newContext(x | 0, y | 0, Math.max(1, w | 0), Math.max(1, h | 0), true);
+  ctx.visible = !!visible;
+  zorder.push(ctx);          // creating a window puts it on top
+  gUSE(ctx.id);              // gCREATE makes the new window current
+  return ctx.id;
+}
+
+// gLOADBIT(path,index): in the game the MBMs are pre-extracted to PNG;
+// index 0 for all five (single-image MBMs).
+function gLOADBIT(path, index) {
+  const name = path;
+  const bmp = BITMAPS.get(name);
+  if (!bmp) throw new Error("gLOADBIT: unknown bitmap " + path);
+  const ctx = newContext(0, 0, bmp.width, bmp.height, false);
+  ctx.canvas = bmp;          // share the loaded bitmap canvas
+  ctx.c = bmp.getContext("2d");
+  ctx.visible = false;
+  cur = ctx;                 // OpoLua: gLOADBIT leaves the bitmap current
+  return ctx.id;
+}
+
+function gUSE(id) { cur = needCtx(id); }
+function gIDENTITY() { return useCtx().id; }
+function gX() { return useCtx().pos.x; }
+function gY() { return useCtx().pos.y; }
+function gWIDTH() { return useCtx().w; }
+function gHEIGHT() { return useCtx().h; }
+function gORIGINX() { const c = useCtx(); if (!c.isWindow) throw new Error("gORIGINX: not a window"); return c.x; }
+function gORIGINY() { const c = useCtx(); if (!c.isWindow) throw new Error("gORIGINY: not a window"); return c.y; }
+
+function gVISIBLE(show) {
+  const c = useCtx();
+  if (!c.isWindow) throw new Error("gVISIBLE: not a window");
+  c.visible = !!show;
+}
+
+function gCLOSE(id) {
+  const ctx = needCtx(id);
+  const i = zorder.indexOf(ctx);
+  if (i >= 0) zorder.splice(i, 1);
+  contexts.delete(id);
+  if (cur === ctx) cur = null;   // closed context can't stay current
+}
+
+function gORDER(id, pos) {
+  // pos = rank: 1 topmost (KgRankForeground), 32767 background.
+  const ctx = needCtx(id);
+  if (!ctx.isWindow) throw new Error("gORDER: not a window");
+  const i = zorder.indexOf(ctx);
+  if (i >= 0) zorder.splice(i, 1);
+  const n = zorder.length + 1;   // length after reinsertion
+  let j = n - pos;
+  if (j < 0) j = 0;
+  if (j > zorder.length) j = zorder.length;
+  zorder.splice(j, 0, ctx);
+}
+
+function gSETWIN(x, y, w, h) {
+  const c = useCtx();
+  c.x = x; c.y = y;
+  if (w !== undefined) {
+    if (w !== c.w || h !== c.h) {
+      // TRDLsim only repositions with gSETWIN (VIEW.OPP); implement resize
+      // for API completeness: fresh white buffer, state kept.
+      c.w = Math.max(1, w | 0); c.h = Math.max(1, h | 0);
+      c.canvas = makeCanvas(c.w, c.h);
+      c.c = c.canvas.getContext("2d");
+      c.c.imageSmoothingEnabled = false;
+      c.c.fillStyle = css(c.bgcolor);
+      c.c.fillRect(0, 0, c.w, c.h);
+    }
+  }
+}
+
+function gFONT(id) {
+  // OPL: small ints are FontAliases; only alias 4 is used by TRDLsim.
+  if (id === 4) useCtx().font = COURIER8;   // KFontCourierNormal8
+  else throw new Error("gFONT: unsupported font id " + id);
+}
+function gSTYLE(style) { useCtx().style = style; }
+function gGMODE(mode) { useCtx().gmode = mode; }   // unused by TRDLsim
+function gTMODE(tmode) { useCtx().tmode = tmode; } // unused by TRDLsim
+function gCOLOR(r, g, b) { useCtx().color = [r, g, b]; }
+function gCOLORBACKGROUND(r, g, b) { useCtx().bgcolor = [r, g, b]; }
+function gAT(x, y) { const c = useCtx(); c.pos.x = x; c.pos.y = y; }
+function gMOVE(x, y) { const c = useCtx(); c.pos.x += x; c.pos.y += y; }
+function gUPDATE(flag) { /* auto-flush model: we composite once at the end */ }
+
+function fillRectC(c, x, y, w, h, color) {
+  if (w <= 0 || h <= 0) return;
+  c.c.fillStyle = css(color);
+  c.c.fillRect(x, y, w, h);   // canvas clips to the window rect
+}
+
+function gCLS() {
+  const c = useCtx();
+  c.pos.x = 0; c.pos.y = 0;
+  fillRectC(c, 0, 0, c.w, c.h, c.bgcolor);
+}
+
+// kgCopy modes other than 3 do not occur in TRDLsim (all gCOPY calls in the
+// sources pass mode 3): quarantined rather than half-implemented.
+function gCOPY(id, x, y, w, h, mode) {
+  const src = needCtx(id);
+  if (mode !== 3) throw new Error("gCOPY mode " + mode + " not implemented (TRDLsim uses 3 only)");
+  const c = useCtx();
+  const dx = Math.floor(c.pos.x), dy = Math.floor(c.pos.y);
+  c.c.drawImage(src.canvas, x, y, w, h, dx, dy, w, h);  // canvas clips the paint
+}
+
+function gSCROLL(dx, dy, x, y, w, h) {
+  const c = useCtx();
+  if (x === undefined) { x = 0; y = 0; w = c.w; h = c.h; }
+  // integer pixel scroll; vacated pixels filled with the background colour
+  const x0 = Math.max(0, x), y0 = Math.max(0, y);
+  const x1 = Math.min(c.w, x + w), y1 = Math.min(c.h, y + h);
+  const cw = x1 - x0, ch = y1 - y0;
+  if (cw <= 0 || ch <= 0) return;
+  const img = c.c.getImageData(x0, y0, cw, ch);
+  const src = new Uint8ClampedArray(img.data);
+  const bg = c.bgcolor;
+  for (let j = 0; j < ch; j++) {
+    for (let i = 0; i < cw; i++) {
+      const di = (j * cw + i) * 4;
+      const si = (i - dx), sj = (j - dy);
+      if (si >= 0 && si < cw && sj >= 0 && sj < ch) {
+        const k = (sj * cw + si) * 4;
+        img.data[di] = src[k]; img.data[di + 1] = src[k + 1];
+        img.data[di + 2] = src[k + 2]; img.data[di + 3] = src[k + 3];
+      } else {
+        img.data[di] = bg[0]; img.data[di + 1] = bg[1];
+        img.data[di + 2] = bg[2]; img.data[di + 3] = 255;
+      }
+    }
+  }
+  c.c.putImageData(img, x0, y0);
+}
+
+function linePlot(x, y) { fillRectC(useCtx(), x, y, 1, 1, useCtx().color); }
+
+function drawLineTo(x1, y1, x2, y2) {
+  const c = useCtx();
+  if (y1 === y2) {                              // horizontal: inclusive ends
+    const a = Math.min(x1, x2), b = Math.max(x1, x2);
+    fillRectC(c, a, y1, b - a + 1, 1, c.color);
+    return;
+  }
+  if (x1 === x2) {
+    const a = Math.min(y1, y2), b = Math.max(y1, y2);
+    fillRectC(c, x1, a, 1, b - a + 1, c.color);
+    return;
+  }
+  let dx = Math.abs(x2 - x1), sx = x1 < x2 ? 1 : -1;
+  let dy = -Math.abs(y2 - y1), sy = y1 < y2 ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    linePlot(x1, y1);
+    if (x1 === x2 && y1 === y2) break;
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x1 += sx; }
+    if (e2 <= dx) { err += dx; y1 += sy; }
+  }
+}
+
+function gLINEBY(dx, dy) {
+  const c = useCtx();
+  const x = Math.floor(c.pos.x), y = Math.floor(c.pos.y);
+  drawLineTo(x, y, x + Math.floor(dx), y + Math.floor(dy));
+  c.pos.x += dx; c.pos.y += dy;   // gLINEBY advances the position
+}
+
+function gFILL(w, h, mode) {
+  // mode: undefined/0 = set (current colour), 1 = clear (background),
+  // 3 = replace.  Only the gIPRINT path (mode omitted) is exercised.
+  const c = useCtx();
+  let color = c.color;
+  if (mode === 1) color = c.bgcolor;
+  else if (mode === 2) throw new Error("gFILL invert not implemented");
+  fillRectC(c, Math.floor(c.pos.x), Math.floor(c.pos.y), w, h, color);
+}
+
+// ---- text ------------------------------------------------------------------
+function fontMetrics(font, style) {
+  const dh = (style & 8) !== 0;
+  return {
+    charh: font.charh * (dh ? 2 : 1),
+    ascent: font.ascent * (dh ? 2 : 1),
+  };
+}
+
+function gTWIDTH(text, font, style) {
+  font = font || useCtx().font;
+  if (style === undefined) style = useCtx().style;
+  const bold = (style & 1) !== 0, mono = (style & 16) !== 0;
+  let w = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i) & 0xff;
+    let chw = font.widths[code] || 0;
+    if (mono && chw > 0) chw = font.widths[79];   // width of 'O'
+    if (chw > 0) { w += chw; if (bold) w += 1; }
+  }
+  const m = fontMetrics(font, style);
+  return { w, charh: m.charh, ascent: m.ascent };
+}
+
+function tintedAtlas(font, color) {
+  const key = color.join(",");
+  let atlas = font.tint.get(key);
+  if (!atlas) {
+    const c = makeCanvas(font.mask.width, font.mask.height);
+    const ctx = c.getContext("2d");
+    ctx.drawImage(font.mask, 0, 0);
+    const id = ctx.getImageData(0, 0, c.width, c.height);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3]) { d[i] = color[0]; d[i + 1] = color[1]; d[i + 2] = color[2]; }
+    }
+    ctx.putImageData(id, 0, 0);
+    atlas = c;
+    font.tint.set(key, atlas);
+  }
+  return atlas;
+}
+
+// draw one glyph cell; destRows = charh * yScale (doubleHeight draws every
+// source row twice). italic: 1px shear of the top half (approximation).
+function blitGlyph(atlas, sx, sy, sw, sh, dx, dy, yScale, italic, fg) {
+  const c = useCtx();
+  const destRows = sh * yScale;
+  for (let dr = 0; dr < destRows; dr++) {
+    const srow = sy + Math.floor(dr / yScale);
+    const srowGlyph = Math.floor(dr / yScale);
+    const shift = italic ? (srowGlyph < sh / 2 ? 1 : 0) : 0;
+    c.c.drawImage(atlas, sx, srow, sw, 1, dx + shift, dy + dr, sw, 1);
+  }
+}
+
+function drawText(text, x, yTop) {
+  const c = useCtx();
+  const font = c.font, style = c.style;
+  const bold = (style & 1) !== 0, under = (style & 2) !== 0,
+        inverse = (style & 4) !== 0, dh = (style & 8) !== 0,
+        mono = (style & 16) !== 0, italic = (style & 32) !== 0;
+  // inverse swaps fg/bg and behaves like replace (OpoLua drawText)
+  let fg = c.color, bg = c.bgcolor;
+  if (inverse) { const t = fg; fg = bg; bg = t; }
+  const atlas = tintedAtlas(font, fg);
+  const y0 = Math.floor(yTop);
+  let cx = Math.floor(x);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i) & 0xff;
+    let chw = font.widths[code] || 0;
+    if (mono && chw > 0) chw = font.widths[79];
+    if (chw > 0) {
+      const bmpx = (code % 32) * font.maxwidth;
+      const bmpy = ((code / 32) | 0) * font.charh;
+      const yS = dh ? 2 : 1;
+      blitGlyph(atlas, bmpx, bmpy, chw, font.charh, cx, y0, yS, italic, fg);
+      if (bold) { blitGlyph(atlas, bmpx, bmpy, chw, font.charh, cx + 1, y0, yS, italic, fg); cx += 1; }
+      cx += chw;
+    }
+  }
+  if (under) {
+    // drawn 1px below the baseline (OpoLua: y + font.ascent + 1)
+    fillRectC(c, Math.floor(x), y0 + font.ascent + 1, cx - Math.floor(x), 1, fg);
+  }
+}
+
+function gPRINT(val) {
+  const text = String(val);
+  const c = useCtx();
+  const m = gTWIDTH(text);
+  drawText(text, c.pos.x, c.pos.y - m.ascent);
+  c.pos.x += m.w;   // only gPRINT advances the position
+}
+
+function gPRINTB(text, width, align, top, bottom, margin) {
+  if (align === undefined) align = 2;      // KgPrintBLeftAligned
+  if (top === undefined) top = 0;
+  if (bottom === undefined) bottom = 0;
+  if (margin === undefined) margin = 0;
+  const c = useCtx();
+  const m = gTWIDTH(text);
+  // clear the box with the background colour (KgModeClear)
+  fillRectC(c, Math.floor(c.pos.x), Math.floor(c.pos.y) - m.ascent - top,
+            width, top + m.charh + bottom, c.bgcolor);
+  let textX;
+  if (align === 1) textX = c.pos.x + width - margin - m.w;        // right
+  else if (align === 3) textX = c.pos.x + Math.floor(width / 2) - Math.floor(m.w / 2); // centre
+  else textX = c.pos.x + margin;                                   // left
+  drawText(text, textX, c.pos.y - m.ascent);
+}
+
+function gPRINTCLIP(text, width) {
+  let t = text, m = gTWIDTH(t);
+  while (t.length > 0 && m.w > width) { t = t.slice(0, -1); m = gTWIDTH(t); }
+  gPRINT(t);
+  return t.length;
+}
+
+// ---- borders ---------------------------------------------------------------
+function draw9slice(src, dx, dy, dw, dh) {
+  const c = useCtx();
+  const s = Math.min(Math.floor(Math.min(dw, dh) / 3), 11);   // Border.swift
+  const pw = src.width, ph = src.height;
+  const blit = (sx, sy, sw, sh, tx, ty, tw, th) => {
+    if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0) return;
+    c.c.drawImage(src, sx, sy, sw, sh, tx, ty, tw, th);
+  };
+  blit(0, 0, s, s, dx, dy, s, s);
+  blit(pw - s, 0, s, s, dx + dw - s, dy, s, s);
+  blit(0, ph - s, s, s, dx, dy + dh - s, s, s);
+  blit(pw - s, ph - s, s, s, dx + dw - s, dy + dh - s, s, s);
+  blit(s, 0, pw - 2 * s, s, dx + s, dy, dw - 2 * s, s);
+  blit(s, ph - s, pw - 2 * s, s, dx + s, dy + dh - s, dw - 2 * s, s);
+  blit(0, s, s, ph - 2 * s, dx, dy + s, s, dh - 2 * s);
+  blit(pw - s, s, s, ph - 2 * s, dx + dw - s, dy + s, s, dh - 2 * s);
+  blit(s, s, pw - 2 * s, ph - 2 * s, dx + s, dy + s, dw - 2 * s, dh - 2 * s);
+}
+
+function gBORDER(flags, w, h) { gXBORDER(0, flags, w, h); }
+
+function gXBORDER(type, flags, w, h) {
+  const c = useCtx();
+  let x = 0, y = 0;
+  if (w === undefined) { w = c.w; h = c.h; } else { x = c.pos.x; y = c.pos.y; }
+  if (type === 0) {
+    flags = flags & ~0x400;              // KBordLosePixel: no effect (OpoLua)
+    if (flags & 0x100) {                 // KBordGapAllRound: inset 1px
+      flags &= ~0x100;
+      x += 1; y += 1; w -= 2; h -= 2;
+    }
+    const pat = BORDERS.get(flags);      // game uses flags 0 -> 00000.png
+    if (!pat) throw new Error("gXBORDER: unsupported btype " + flags);
+    draw9slice(pat, x, y, w, h);
+  } else if (type === 2 && flags === 0x94) {
+    // gIPRINT box border: btype = (2<<16)|0x94 = 0x20094 -> 20094.png
+    draw9slice(BORDERS.get(0x20094), x, y, w, h);
+  } else {
+    throw new Error("gXBORDER: unsupported type " + type + " flags " + flags);
+  }
+}
+
+// ---- gIPRINT (drawInfoPrint, OpoLua opl.lua) --------------------------------
+let infowin = null;
+
+function gIPRINT(text, corner) {
+  if (text === "") { if (infowin) infowin.visible = false; return; }
+  if (corner === undefined) corner = 3;   // KBusyBottomRight
+  const prevCur = cur;
+  if (!infowin) {
+    infowin = newContext(0, 0, 1, 1, true);
+    infowin.visible = false;
+    zorder.push(infowin);                 // created -> top of z-order
+  }
+  const win = infowin;
+  cur = win;
+  win.font = ARIAL15;                     // iprintFont = KFontArialNormal15
+  win.style = 0;
+  const winHeight = 23, cornerInset = 5, inset = 6;
+  const m = gTWIDTH(text);
+  const w = Math.min(SCREEN_W - 2 * cornerInset, m.w + inset * 2);
+  const actualTextWidth = w - 2 * inset;
+  let x, y;
+  if (corner === 0) { x = cornerInset; y = cornerInset; }
+  else if (corner === 1) { x = cornerInset; y = SCREEN_H - winHeight - cornerInset; }
+  else if (corner === 2) { x = SCREEN_W - w - cornerInset; y = cornerInset; }
+  else { x = SCREEN_W - w - cornerInset; y = SCREEN_H - winHeight - cornerInset; }
+  gSETWIN(x, y, w, winHeight);
+  gCOLOR(0, 0, 0);
+  gAT(0, 0);
+  gFILL(w, winHeight);                    // black box
+  gXBORDER(2, 0x94);                      // rounded frame pattern
+  gCOLOR(255, 255, 255);
+  gAT(inset, 4 + win.font.ascent);        // texty=4, baseline = 4 + ascent
+  gPRINTCLIP(text, actualTextWidth);
+  win.visible = true;
+  cur = prevCur;
+}
+
+// ============================================================================
+// OPL string formatting (OpoLua fns.lua: FixStr/GenStr/NumStr/DayNameStr)
+// ============================================================================
+function cGfmt(v) {
+  // C printf %g, precision 6: fixed form for -4 <= exp < 6, else exponential
+  // with at least 2 exponent digits; trailing zeros stripped.
+  if (!isFinite(v)) return String(v);
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  const exp = Math.floor(Math.log10(a));
+  if (exp < -4 || exp >= 6) {
+    let m = v.toExponential(5);           // "d.dddddde[+-]d..."
+    const parts = m.split("e");
+    let mant = parts[0].replace(/0+$/, "").replace(/\.$/, "");
+    const e = parts[1];
+    const sign = e[0];
+    let digits = e.slice(1).replace(/^0+(?=\d)/, "");
+    if (digits.length < 2) digits = "0" + digits;
+    return mant + "e" + sign + digits;
+  }
+  let s = v.toFixed(Math.max(0, 5 - exp));
+  if (s.indexOf(".") >= 0) s = s.replace(/0+$/, "").replace(/\.$/, "");
+  return s;
+}
+
+function fixStr(val, width, decimals) {
+  // FIX$(x,width,dec): "%0.{dec}f"; width<0 -> space-pad left;
+  // result longer than width -> "*"*width  (OpoLua FixStr).
+  let result = val.toFixed(Math.max(0, decimals));
+  if (width < 0) {
+    width = -width;
+    result = " ".repeat(Math.max(0, width - result.length)) + result;
+  }
+  if (result.length > width) result = "*".repeat(width);
+  return result;
+}
+
+function genStr(val, width) {
+  let result = cGfmt(val);
+  if (width < 0) {
+    width = -width;
+    result = " ".repeat(Math.max(0, width - result.length)) + result;
+  }
+  if (result.length > width) result = "*".repeat(width);
+  return result;
+}
+
+function numStr(val, width) {
+  // NUM$: round half away from zero; width<0 -> "%Wd" space pad;
+  // width>0 -> plain, overflow -> stars (OpoLua NumStr).
+  const s = Math.round(Math.abs(val)) * (val < 0 ? -1 : 1);
+  let result;
+  if (width < 0) result = String(s).padStart(-width, " ");
+  else result = String(s);
+  if (result.length > width) result = "*".repeat(width);
+  return result;
+}
+
+// DAYNAME$: os.date("!%a", 86400*(3+day)) - 1=Monday, abbreviated English
+function dayName(day) {
+  const wd = new Date(86400000 * (3 + day)).getUTCDay();   // 0=Sunday
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][wd];
+}
+
+// ============================================================================
+// ELEMENT.OPP - panel drawing primitives (verbatim port)
+// ============================================================================
+function drawelement(x, y, sprite, state) {
+  // circuitupdateelements: gAT 4*x,8*y; gCOPY element, 4*sprite, 8*state, 4,8,3
+  gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  gCOPY(BITMAP_CTX.element, sprite * TILE_WIDTH, state * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT, 3);
+}
+function drawjunction(x, y, sprite, state) {
+  gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  gCOPY(BITMAP_CTX.junction, sprite * TILE_WIDTH, state * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT, 3);
+}
+function drawsignal(x, y, sprite, aspect) {
+  gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  gCOPY(BITMAP_CTX.signal, sprite * TILE_WIDTH, aspect * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT, 3);
+}
+function drawsymbol(x, y, symbol) {
+  gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  gCOPY(BITMAP_CTX.symbol, symbol * TILE_WIDTH, 0, TILE_WIDTH, TILE_HEIGHT, 3);
+}
+function drawtext4x8(text, x, y, align, style) {
+  // ELEMENT.OPP:24 - gAT per align, one gCOPY per glyph + gMOVE 4,0
+  const num = text.length;
+  if (align === TEXT_ALIGN_LEFT) gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  else if (align === TEXT_ALIGN_RIGHT) gAT((x - num + 1) * TILE_WIDTH, y * TILE_HEIGHT);
+  else gAT((x - num / 2.0 + 0.5) * TILE_WIDTH, y * TILE_HEIGHT);
+  for (let i = 0; i < num; i++) {
+    gCOPY(BITMAP_CTX.text4x8, ((text.charCodeAt(i) & 0xff) - 32) * TILE_WIDTH,
+          style * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT, 3);
+    gMOVE(TILE_WIDTH, 0);
+  }
+}
+
+const BITMAP_CTX = {};   // name -> drawable context id (gLOADBIT results)
+
+// ============================================================================
+// Console (CONSOLE.OPP) - printmessage/updateconsole faithful to source
+// ============================================================================
+let panel_window, console_window, console_message_window,
+    clock_window, telephone_window, score_window;
+
+function printmessage(msg) {
+  // CONSOLE.OPP:316 - scroll one line, draw at the bottom baseline.
+  // The leading prefix selects style; PRINT CHR$(7) goes to the OPL default
+  // window (invisible diagnostic text during the game) -> no-op here.
+  gUSE(console_message_window);
+  gSCROLL(0, -8);
+  gAT(0, gHEIGHT() - 1);
+  if (msg[0] === "~") {            // zwakke boodschap
+    gCOLOR(64, 64, 64);
+    gPRINT(msg.slice(1));
+    gCOLOR(0, 0, 0);
+  } else if (msg[0] === "#") {
+    gPRINT(msg.slice(1));
+  } else if (msg[0] === "/") {
+    gSTYLE(32);
+    gPRINT(msg.slice(1));
+    gSTYLE(0);
+  } else if (msg[0] === "!") {
+    gSTYLE(1);
+    gPRINT(msg.slice(1));
+    gSTYLE(0);
+  } else {
+    gPRINT(msg);
+  }
+  gUPDATE();
+}
+
+function drawscore(sc) {
+  // score.opp:14
+  let score;
+  if (sc.maxpossible !== 0) score = Math.trunc(100 * (sc.minutessaved - sc.minuteslost) / sc.maxpossible);
+  else score = 100;
+  if (score > 100) score = 100; else if (score < 0) score = 0;
+  gUSE(score_window);
+  gAT(4, gHEIGHT() - 3);
+  gFONT(4);
+  gPRINTB(numStr(score, 3) + "%", 30, 1, 1);
+}
+
+function clock() {
+  // TRDLsim.opp:590 - verbatim, incl. FIX$(timerate,1,3) which overflows its
+  // width 1 and yields "*" on EPOC (OpoLua FixStr).  The 82px window and
+  // gPRINTB width 78 fit "*x MON 16:54" (72px) but would clip the longer
+  // alternatives - geometry confirms the star behaviour.
+  let sec = Math.trunc(time);
+  let hr = Math.trunc(sec / 3600);
+  sec -= 3600 * hr;
+  let min = Math.trunc(sec / 60);
+  sec -= 60 * min;
+  let txt = fixStr(timerate, 1, 3) + "x ";
+  if (dayofwk < 8) txt += dayName(dayofwk).toUpperCase() + " ";
+  else txt += "   ";
+  if (hr < 10) txt += "0" + genStr(hr, 1); else txt += genStr(hr, 2);
+  txt += (flashtimer > 1.0 ? ":" : " ");
+  if (min < 10) txt += "0" + genStr(min, 1); else txt += genStr(min, 2);
+  gUSE(clock_window);
+  gAT(gWIDTH() - 80, gHEIGHT() - 3);
+  gFONT(4);
+  gPRINTB(txt, 78, 1, 1);
+  gUSE(panel_window);
+}
+
+function updateconsole(msg) {
+  // CONSOLE.OPP:66 - redraw the input line (gPRINTB clears its box)
+  gUSE(console_window);
+  gAT(2, CONSOLE_HEIGHT * 8 + 2);
+  gPRINTB("USR>" + msg + "_", CONSOLE_WIDTH * 6);
+}
+
+function initialiseconsole() {
+  // CONSOLE.OPP:1 - creation order matters for z-order
+  telephone_window = gCREATE(512, 200, 128, 28, 1);
+  gBORDER(0);
+  gFONT(4);
+  gAT(2, 9);
+  gSTYLE(1);
+  gPRINTB("TELEPHONE", 124, 3, 0);
+  gSTYLE(0);
+  gAT(2, 17);
+  gPRINTB("0 Calls waiting", 124, 3, 0);
+  gAT(2, 25);
+  gPRINTB("<Place call>", 124, 3, 0);
+
+  clock_window = gCREATE(558, 228, 82, 12, 1);
+  gBORDER(0);
+  gFONT(4);
+
+  score_window = gCREATE(512, 228, 46, 12, 1);
+  gBORDER(0);
+  gFONT(4);
+  drawscore({ minutessaved: 0, minuteslost: 0, maxpossible: 0 });   // 100%
+
+  console_window = gCREATE(0, 236 - CONSOLE_HEIGHT * 8,
+                           CONSOLE_WIDTH * 6 + 4, CONSOLE_HEIGHT * 8 + 4, 1);
+  gBORDER(0);
+  gAT(0, CONSOLE_HEIGHT * 8 - 6);
+  gLINEBY(CONSOLE_WIDTH * 8 + 4, 0);    // clipped at the window edge (244)
+  gAT(2, CONSOLE_HEIGHT * 8 + 2);
+  gFONT(4);
+  gPRINT("USR>_");
+
+  console_message_window = gCREATE(2, 239 - CONSOLE_HEIGHT * 8,
+                                   CONSOLE_WIDTH * 6, CONSOLE_HEIGHT * 8 - 9, 1, 1);
+  gFONT(4);
+}
+
+// ============================================================================
+// Scene
+// ============================================================================
+function openpanel() {
+  // PARSER.OPP parsepanel_v02 of PANEL\DenHaagHS\DenHaag.pnl:
+  //   SIZE 160,30 (640x240 = the whole screen), OFFSET 80,-1, INCLUDE Gv.
+  //   Coordinates below = Gv.sub tile coords + (80,-1), drawn exactly the way
+  //   the parser/element/signal/junction code draws them.
+  gUSE(panel_window);
+
+  // TEXT lines
+  drawtext4x8("Den Haag", 104, 14, TEXT_ALIGN_CENTER, TEXT_STYLE_NORMAL);
+  drawtext4x8("Hollands Spoor", 104, 15, TEXT_ALIGN_CENTER, TEXT_STYLE_NORMAL);
+  drawtext4x8("(Gv)", 104, 16, TEXT_ALIGN_CENTER, TEXT_STYLE_NORMAL);
+  drawtext4x8("Den Haag Binckhorst", 71, 6, TEXT_ALIGN_CENTER, TEXT_STYLE_NORMAL);
+  drawtext4x8("(Bkh)", 71, 7, TEXT_ALIGN_CENTER, TEXT_STYLE_NORMAL);
+  drawtext4x8("323", 70, 8, TEXT_ALIGN_LEFT, TEXT_STYLE_NORMAL);
+  drawtext4x8("322", 70, 10, TEXT_ALIGN_LEFT, TEXT_STYLE_NORMAL);
+
+  // CIRCUIT 323.2: HE -11,-5,10 (sprite 3, state FREE)
+  for (let x = 69; x <= 75; x++) drawelement(x, 9, 3, STATE_FREE);
+  // CIRCUIT 322.2: HE -11,-5,12 - drawn BLOCKED here so the spike also shows
+  // the STATE_BLOCKED element row (state 0 is the parse-time default)
+  for (let x = 69; x <= 75; x++) drawelement(x, 11, 3, STATE_BLOCKED);
+  // CIRCUIT 258BT: E 23,5,3   /   CIRCUIT 258AT: E 25,5,3
+  drawelement(103, 4, 3, STATE_FREE);
+  drawelement(105, 4, 3, STATE_FREE);
+
+  // SYMBOLs (drawn by the parser at load time)
+  drawsymbol(68, 9, 25);
+  drawsymbol(68, 11, 25);
+  drawsymbol(74, 10, 14);
+  drawsymbol(73, 10, 18);
+  drawsymbol(74, 12, 14);
+  drawsymbol(73, 12, 18);
+  drawsymbol(101, 3, 12);
+  drawsymbol(102, 5, 7);
+
+  // JUNCTION 251B: POS 21,5 SPRITE 3 / JUNCTION 253: POS 22,5 SPRITE 0
+  drawjunction(101, 4, 3, STATE_FREE);
+  drawjunction(102, 4, 0, STATE_FREE);
+
+  // MAN signals with POS: 218 POS -5,11 SPRITE 1 (red),
+  //                       220 POS -5,13 SPRITE 1 (green).
+  // AUTO signals have no POS in the panel data: createsignal keeps x=y=-1 and
+  // updatesignal's gCOPY lands at (-4,-8), clipped away - faithful to the
+  // device binary (noted for the bugfix pass: auto aspects are invisible).
+  drawsignal(75, 10, 1, SIG_ASPECT_RED);
+  drawsignal(75, 12, 1, SIG_ASPECT_GREEN);
+}
+
+function showberths() {
+  // SIGNAL.OPP showberth for signal 218 (BERTH -5,10,R): a train "903" sits
+  // in the berth: w=LEN*4, right align -> x=berthx*4-w+4, inverted text.
+  let w = 3 * 4, y = 9 * 8, x = 75 * 4 - w + 4;
+  gCREATE(x, y, w, 8, 1);
+  drawtext4x8("903", 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_INVERTED);
+  gORDER(console_window, 2);
+  gORDER(console_message_window, 1);
+  gUSE(panel_window);
+
+  // SIGNAL.OPP showberthname for signal 220 (BERTH -5,12,R), no train ->
+  // normal style: w=(LEN+2)*4 with brackets, right aligned.
+  w = (4 + 2) * 4; y = 11 * 8; x = 75 * 4 - w + 4;
+  gCREATE(x, y, w, 8, 1);
+  drawtext4x8("[322]", 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_NORMAL);
+  gORDER(console_window, 2);
+  gORDER(console_message_window, 1);
+  gUSE(panel_window);
+}
+
+let time, timerate, flashtimer, dayofwk;
+
+function buildScene() {
+  gUPDATE(false);   // TRDLsim.opp:176 gUPDATE OFF
+
+  // gLOADBIT of the five MBMs (extracted PNGs); RANDOMIZE/alloc/init lists
+  // have no graphics effect and are skipped in the spike.
+  BITMAP_CTX.element = gLOADBIT(BMP_ELEMENT_PATH, 0);
+  BITMAP_CTX.junction = gLOADBIT(BMP_JUNCTION_PATH, 0);
+  BITMAP_CTX.text4x8 = gLOADBIT(BMP_TEXT4x8_PATH, 0);
+  BITMAP_CTX.symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
+  BITMAP_CTX.signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
+
+  timerate = 2.0;
+  time = 16 * 3600 + 54 * 60;   // TRDLsim.opp:207
+  dayofwk = 1;
+  flashtimer = 1.5;             // colon visible (flashtimer > 1.0)
+
+  panel_window = gCREATE(0, 0, 640, 240, 1, 1);
+  openpanel();
+
+  initialiseconsole();
+
+  // initialisepanel would run init.ttb commands; the spike just shows its
+  // first console line (real string from initialisepanel)
+  printmessage("~Initializing panel...");
+  printmessage("!PONG!");                       // CONSOLE.OPP ping:
+  printmessage("/Compare 903 to 904");           // italics ("/" prefix)
+  printmessage("Wissel '251B' bestaat niet!");   // Dutch, as printed by J:
+  printmessage("Circuit '903a' bestaat niet!");
+
+  showberths();
+  updateconsole("demo");      // user has typed something
+
+  clock();
+
+  gIPRINT("ERROR: Signal linked to unknown circuit!");
+}
+
+function compose() {
+  const scr = document.getElementById("screen").getContext("2d");
+  scr.imageSmoothingEnabled = false;
+  scr.fillStyle = "rgb(255,255,255)";
+  scr.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  for (const win of zorder) {
+    if (win.visible && win.isWindow) scr.drawImage(win.canvas, win.x, win.y);
+  }
+}
+
+async function main() {
+  await loadAssets();
+  buildScene();
+  compose();
+}
+
+globalThis.__spikeDone = main().catch(e => {
+  console.error(e);
+  throw e;
+});
+</script>
+</body>
+</html>

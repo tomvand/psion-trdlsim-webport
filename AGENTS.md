@@ -1,0 +1,94 @@
+# AGENTS.md — TRDLsim web port
+
+Browser (JS) port of tomvand's (GitHub username; do not use a personal name)
+Psion OPL railway signalling game TRDLsim. Goal: run the game's OPL source as
+literally as possible in a single self-contained `index.html`, then do a
+bugfix pass.
+
+## Build & test
+
+- `python3 build.py` — regenerates `js/generated/*.js` and `index.html`
+  (all JS concatenated into ONE `<script>` block, images as base64 data-URIs,
+  must work from `file://` and GitHub Pages, no CDN/bundler).
+- Headless test harness lives in `tmp/spikeharness/` (`run.js`, `prims.js`)
+  INSIDE the repo — root `/tmp` gets wiped between sessions, so scratch state
+  (harness + OpoLua clone) goes in the gitignored `tmp/` folder instead
+  (`.gitignore`: `tmp/`). Recreate anything missing there; the agent is
+  responsible for occasionally cleaning up `tmp/` (it is disposable; the
+  OpoLua clone can be re-fetched with
+  `git clone --depth 1 https://github.com/inseven/opolua tmp/opolua`).
+- No browser, no npm, no package.json: Node 22 stdlib only. Python 3 stdlib
+  only (no PIL).
+- After any change: rebuild, then run the harness; everything green before
+  moving on. New runtime files must be added to `MANIFEST` in `build.py`
+  and to `js/smoke.js` if they introduce load-order needs.
+
+## Fidelity rules
+
+- Port faithfully first (matching OpoLua semantics, which resolved EPOC32
+  behaviour), quarantine blocking defects minimally; latent bugs are fixed
+  one-by-one afterwards in a separate bugfix pass with regression runs
+  (candidates are listed in the session plan: failure.opp:44, TRAIN.OPP,
+  routeserver.opp, telephone.opp, trainmgr2.opp, PARSER.OPP, handle leaks...).
+- Language: JavaScript, classic scripts, no bundler. OPL identifiers kept
+  verbatim and case-insensitive; **suffixes `% & $` dropped** in JS names;
+  `g*`/PROC names kept as-is.
+- Structs → classes, lists → JS arrays (per-site: `PEEK$(x@->list@+2+256*i)`
+  → `x.list[i]`), NULL → null; no flat-memory emulation. `g*` keywords,
+  event semantics, string semantics etc. follow OpoLua (see
+  `tmp/opolua/core/src/`).
+- Dutch comments from the original sources are kept. No `.md` docs beyond
+  AGENTS.md; design decisions go as comments in runtime files. Do not add
+  comments beyond documented semantics.
+- Fidelity only needs to cover paths the real game can trigger (all real
+  `d*` calls, choice popup, file chooser, focus/validation); item types no
+  OPL statement in this game can create (`dEDITMULTI`, `dLONG`, `dFLOAT`,
+  `dDATE`, `dXINPUT`, `dPOSITION`, menubar `MENU`, `ALERT`) stay
+  unported until someone needs them. Note `dCHECKBOX` IS used by the game
+  (telephone.opp:286,307) and is therefore in scope. Cosmetic divergences (cursor flash
+  timing, BEEP silence) are documented approximations, as with `BUSY`.
+- Reference for OPL/EPOC semantics: OpoLua (MIT). Do not copy its source
+  into our files — translate behaviour and cite it in the file header.
+
+## License, attribution & traceability (required before publishing)
+
+The site will be made public. Rules agreed with tomvand:
+
+1. **Dependencies must be permissive.** Audit result (2026-11-12):
+   - OpoLua `core/` (semantics we translate): **MIT** ✓
+     https://github.com/inseven/opolua/blob/main/LICENSE
+   - OpoLua `resources/` (fonts + border PNGs we copied byte-identical
+     into `assets/`): **NOT covered by OpoLua's MIT** — README says
+     "Original assets and resources ... remain copyright their creators".
+     These are extracted EPOC system assets (Psion copyright). **OPEN
+     ITEM before publishing — provisional decision (b)**: ship with a
+     LICENSE declaring extracted-EPOC provenance (gray redistribution
+     status). ASK tomvand later to revisit this issue (he wants a
+     reminder); alternatives on the
+     table were (a) replace with metric-compatible free fonts (Liberation
+     Sans ≈ Arial; Eiksym glyphs hand-made) — needs a rasterizer not
+     available here, and (c) ask OpoLua authors for clarification.
+   - Everything else: Node/Python stdlib only, no CDN, no npm deps.
+   - tomvand's own code + game assets (OPL sources, `res/*.MBM`,
+     PANEL files, `assets/{element,signal,junction,symbol,text4x8}.png`):
+     assumed MIT in name of tomvand until decided otherwise.
+2. **File headers.** Every file we create/modify carries a header comment:
+   - that the file was written by AI, via **opencode**, naming the agent
+     (e.g. `opencode/mimo-v2.6-flash-free`);
+   - each external project used for THIS file: name, how it was used
+     (as-is / literal translation / reference / extraction), and a link to
+     its license (opolua: https://github.com/inseven/opolua/blob/main/LICENSE);
+   - our own license line: `License: MIT (c) tomvand` (provisional).
+3. **Separation of provenance.**
+   - Code translated from / referencing OpoLua: `js/runtime/*` (and any
+     file whose header says so). Game-logic translations of tomvand's OPL:
+     separate files, header cites the .opp/.oph source instead.
+   - Graphics: files derived from OpoLua/EPOC `resources/` go in their own
+     folder (planned: `assets/external/` with a `LICENSE` file stating
+     provenance) vs tomvand's own art (`assets/`). build.py embeds the
+     folder's LICENSE as a comment in the built index.html output.
+4. **Public index.html** will list all external dependencies (name, link,
+   license) as text below the emulated screen, after the (to-be-written)
+   project introduction and usage instructions.
+
+Use AGENTS.md to record further durable rules like these.
