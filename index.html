@@ -148,6 +148,13 @@ function ERR$(code) {
   return ERR_NAMES[code] !== undefined ? ERR_NAMES[code] : ("Unknown error " + code);
 }
 
+// ERRX$: extended error text (OpoLua fns.ErrxStr). The only game use is
+// PARSER.OPP's `PRINT ERRX$` in parseerr - the error name (or "" when the
+// code is unknown/none) is sufficient there; no richer detail is modelled.
+function ERRX$() {
+  return ERR_NAMES[oplErr] !== undefined ? ERR_NAMES[oplErr] : "";
+}
+
 // Translator helper: emitted inside every ONERR-protected try/catch.
 // Returns true when the error was consumed (and the label jump performed).
 function onerrCatch(e) {
@@ -2626,6 +2633,3506 @@ function dlgRender(a) {
   if (first) first.focus();
 }
 
+// ===== js/list.js =====
+/* ============================================================================
+ * TRDLsim webport - js/list.js
+ *
+ * Translation of LIST.OPP (dynamic lists). Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Source: LIST.OPP (tomvand's OPL).
+ * Reference for OPL list/memory semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * Lists are JS arrays: PEEKW(list) -> list.length, PEEKL(list+2+4*i) ->
+ * list[i]; index arguments are 0-based item positions (ADJUSTALLOC offsets
+ * 2+stride*i). add/insert/remove helpers return the same array reference
+ * (OPL REALLOC may move the block; callers assign the result back anyway).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+function createlist() {
+  return [];
+}
+
+function addptrlist(list, ptr) {
+  list.push(ptr);
+  return list;
+}
+
+function addintlist(list, word) {
+  list.push(word);
+  return list;
+}
+
+function addfloatlist(list, float) {
+  list.push(float);
+  return list;
+}
+
+function addstringlist(list, string) {
+  list.push(string);
+  return list;
+}
+
+function removeptrfromlist(list, index) {
+  list.splice(index, 1);
+  return list;
+}
+
+function removeintfromlist(list, index) {
+  list.splice(index, 1);
+  return list;
+}
+
+function removefloatfromlist(list, index) {
+  list.splice(index, 1);
+  return list;
+}
+
+function removestringfromlist(list, index) {
+  list.splice(index, 1);
+  return list;
+}
+
+function insertptrlist(list, ptr, index) {
+  list.splice(index, 0, ptr);
+  return list;
+}
+
+function insertintlist(list, int, index) {
+  list.splice(index, 0, int);
+  return list;
+}
+
+function insertfloatlist(list, float, index) {
+  list.splice(index, 0, float);
+  return list;
+}
+
+function insertstringlist(list, string, index) {
+  list.splice(index, 0, string);
+  return list;
+}
+
+// ===== js/element.js =====
+/* ============================================================================
+ * TRDLsim webport - js/element.js
+ *
+ * Translation of ELEMENT.OPP / ELEMENT.OPH. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: ELEMENT.OPP, ELEMENT.OPH (tomvand's OPL).
+ * Reference for OPL/g* semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT element -> class element; element lists are JS arrays (list.js).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class element {
+  constructor(x, y, sprite) {
+    this.x = x;
+    this.y = y;
+    this.sprite = sprite;
+  }
+}
+
+function addelementtocircuit(circ, x, y, sprite) {
+  circ.elementlist.push(new element(x, y, sprite));
+}
+
+function circuitupdateelements(circ) {
+  let i = 0;
+  gUSE(panel_window);
+  const num = circ.elementlist.length;
+  while (i < num) {
+    const el = circ.elementlist[i];
+    gAT(TILE_WIDTH * el.x, TILE_HEIGHT * el.y);
+    gCOPY(bmp_element, TILE_WIDTH * el.sprite, TILE_HEIGHT * circ.state, TILE_WIDTH, TILE_HEIGHT, 3);
+    i += 1;
+  }
+}
+
+function drawtext4x8(text, x, y, align, style) {
+  let i = 0;
+  const num = LEN(text);
+  if (align === TEXT_ALIGN_LEFT) {
+    gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  } else if (align === TEXT_ALIGN_RIGHT) {
+    gAT((x - num + 1) * TILE_WIDTH, y * TILE_HEIGHT);
+  } else {
+    gAT((x - num / 2.0 + 0.5) * TILE_WIDTH, y * TILE_HEIGHT);
+  }
+  while (i < num) {
+    gCOPY(bmp_text4x8, (ASC(MID$(text, i + 1, 1)) - 32) * TILE_WIDTH, style * TILE_HEIGHT,
+          TILE_WIDTH, TILE_HEIGHT, 3);
+    gMOVE(TILE_WIDTH, 0);
+    i += 1;
+  }
+}
+
+function drawsymbol(x, y, symbol) {
+  gAT(x * TILE_WIDTH, y * TILE_HEIGHT);
+  gCOPY(bmp_symbol, symbol * TILE_WIDTH, 0, TILE_WIDTH, TILE_HEIGHT, 3);
+}
+
+// ===== js/score.js =====
+/* ============================================================================
+ * TRDLsim webport - js/score.js
+ *
+ * Translation of score.opp / score.oph. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: score.opp, score.oph (tomvand's OPL).
+ * Reference for OPL/g* semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT score -> class score.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class score {
+  constructor() {
+    this.minutessaved = 0;
+    this.minuteslost = 0;
+    this.maxpossible = 0;
+  }
+}
+
+function createscore() {
+  return new score();
+}
+
+function drawscore(sc) {
+  let s;
+  if (sc.maxpossible !== 0) {
+    s = INT(100 * (sc.minutessaved - sc.minuteslost) / sc.maxpossible);
+  } else {
+    s = 100;
+  }
+  if (s > 100) s = 100;
+  else if (s < 0) s = 0;
+  gUSE(score_window);
+  gAT(4, gHEIGHT() - 3);
+  gFONT(4);
+  gPRINTB(NUM$(s, 3) + "%", 30, 1, 1);
+}
+
+// ===== js/telephone.js =====
+/* ============================================================================
+ * TRDLsim webport - js/telephone.js
+ *
+ * Translation of telephone.oph (struct only; PROCs come with telephone.opp
+ * in a later phase). Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: telephone.oph (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT s_telephone -> class s_telephone. The global instance keeps the
+ * OPL name telephone@ -> `telephone`; PROC telephone (telephone.opp) will
+ * need a distinct JS name when ported (same clash pattern as console@).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class s_telephone {
+  constructor() {
+    this.callerlist = [];      // ptrlijst met adres oproepende trein
+    this.functionlist = [];    // strlijst met naam functie voor oproep
+  }
+}
+
+// ===== js/circuit.js =====
+/* ============================================================================
+ * TRDLsim webport - js/circuit.js
+ *
+ * Translation of CIRCUIT.OPP / CIRCUIT.OPH. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: CIRCUIT.OPP, CIRCUIT.OPH (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCTs -> classes. connect_name/connect/signal keep the OPL 1-based
+ * index slots (slot 0 unused): connect_name$(2,255) -> ["","",""].
+ * OPL ALLOC memory is treated as zero-filled (workingdir% is never assigned
+ * by createcircuit/createjunction in the sources). NULL -> null.
+ * DIVERGENCE (documented): getnextcircuit checks cur===null before reading
+ * type (OPL PEEKW before the NULL check = read at address 0); the
+ * unknown-type debug block (gAT/gPRINT/GET) is gIPRINT + return null
+ * (unreachable for parsed panels).
+ * Latent source bugs kept: releasecircuitbysignal's junction branch reads
+ * the unassigned LOCAL c@ (OPL UB) - the lockedbydirlock term is dropped
+ * here with a comment; `dirchange%=TRUE` stores 1 while TRUE is -1, so
+ * link-time `IF ...%=TRUE` checks never fire (same for pair_asym%).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class circuit {
+  constructor(name, up_name, dn_name, len, lim) {
+    this.type = TYPE_CIRCUIT;
+    this.name = name;
+    this.state = STATE_FREE;
+    this.numtrains = 0;
+    this.length = len;
+    this.speedlim = lim;
+    this.lockedbysignal = null;   // addr van signal
+    this.lockedbytrain = 0;       // true, false
+    this.lockedbydirlock = 0;     // true, false
+    this.elementlist = [];
+    this.connect_name = ["", up_name, dn_name];
+    this.connect = [null, null, null];
+    this.signal = [null, null, null];
+    this.workingdir = 0;
+    this.platform = null;
+    this.dirlock_name = "";
+    this.dirlock = null;
+    this.trainlist = [];
+    this.dirchange = 0;           // 1 als richting van trein gekeerd moet worden
+  }
+}
+
+class platform {
+  constructor(locname, platfname, subname, subdir) {
+    this.locname = locname;
+    this.platfname = platfname;
+    this.subname = subname;
+    this.subdir = subdir;         // kant waar sub ophoud maar perron niet
+  }
+}
+
+class dirlock {
+  constructor(name) {
+    this.name = name;
+    this.locklist = [];
+    this.lockdir = DIR_NONE;      // Up, Dn, None
+  }
+}
+
+function createcircuit(name, up_name, dn_name, len, lim) {
+  const addr = new circuit(name, up_name, dn_name, len, lim);
+  addr.elementlist = createlist();
+  addr.trainlist = createlist();
+  circuitlist = addptrlist(circuitlist, addr);
+  return addr;
+}
+
+function createplatform(locname, platfname, subname, subdir, c) {
+  const addr = new platform(locname, platfname, subname, subdir);
+  c.platform = addr;
+}
+
+function createdirlock(name) {
+  const addr = new dirlock(name);
+  addr.locklist = createlist();
+  dirlocklist = addptrlist(dirlocklist, addr);
+  return addr;
+}
+
+function getcircuitbyname(tgtname) {
+  let i = 0;
+  const num = circuitlist.length;
+  while (i < num) {
+    const circ = circuitlist[i];
+    if (UPPER$(circ.name) === UPPER$(tgtname)) return circ;
+    i += 1;
+  }
+  return null;
+}
+
+function getdirlockbyname(name) {
+  let i = 0;
+  const num = dirlocklist.length;
+  while (i < num) {
+    const dl = dirlocklist[i];
+    if (UPPER$(dl.name) === UPPER$(name)) return dl;
+    i += 1;
+  }
+  return null;
+}
+
+function linkallcircuits() {
+  let i = 0;
+  gIPRINT("WARNING: Using obsolete function 'linkallcircuits'");
+  const num = circuitlist.length;
+  while (i < num) {
+    const cur = circuitlist[i];
+    cur.connect[DIR_UP] = getcircuitbyname(cur.connect_name[DIR_UP]);
+    cur.connect[DIR_DN] = getcircuitbyname(cur.connect_name[DIR_DN]);
+    i += 1;
+  }
+}
+
+function setcircuitstate(circ, state) {
+  circ.state = state;
+  circuitupdateelements(circ);
+}
+
+function entercircuit(circ, t) {
+  const type = circ.type;
+  if (type === TYPE_CIRCUIT) {
+    const c = circ;
+    c.numtrains = c.numtrains + 1;
+    setcircuitstate(c, STATE_BLOCKED);
+    c.trainlist = addptrlist(c.trainlist, t);
+    if (c.dirlock !== null) {
+      dirlockenter(c);
+    }
+  } else if (type === TYPE_JUNCTION) {
+    const j = circ;
+    j.numtrains = j.numtrains + 1;
+    j.state = STATE_BLOCKED;
+    drawjunction(j, 0);
+    j.trainlist = addptrlist(j.trainlist, t);
+  } else {
+    gIPRINT("ERROR: Entering circuit of unknown type!");
+  }
+}
+
+function leavecircuit(circ, t) {
+  let isreversing = 0;
+  const type = circ.type;
+  if (type === TYPE_CIRCUIT) {
+    const c = circ;
+    c.numtrains = c.numtrains - 1;
+    if (c.numtrains <= 0) {
+      c.lockedbytrain = 0;
+      if (c.lockedbysignal === null && c.lockedbydirlock === 0) {
+        setcircuitstate(c, STATE_FREE);
+      } else {
+        setcircuitstate(c, STATE_RESERVED);
+        if (c.dirlock !== null) {
+          dirlockleave(c);
+        }
+      }
+      if (c.numtrains < 0) {
+        c.numtrains = 0;
+        gIPRINT("ERROR: Leaving circuit '" + c.name + "' which is already empty!");
+      }
+      // Kijk of trein keert
+      const ptr = getnextcircuit(c, c.workingdir, null);
+      if (ptr !== null) {
+        if (getcircuitstate(ptr) !== STATE_BLOCKED) {
+          isreversing = 1;
+        }
+      }
+    }
+    // Verwijder trein uit lijst
+    let i = 0;
+    const num = c.trainlist.length;
+    while (i < num) {
+      if (c.trainlist[i] === t) {
+        c.trainlist = removeptrfromlist(c.trainlist, i);
+        break;
+      }
+      i += 1;
+    }
+  } else if (type === TYPE_JUNCTION) {
+    const j = circ;
+    j.numtrains = j.numtrains - 1;
+    if (j.numtrains <= 0) {
+      j.lockedbytrain = 0;
+      if (j.lockedbysignal === null) {
+        j.state = STATE_FREE;
+      } else {
+        j.state = STATE_RESERVED;
+      }
+      drawjunction(j, 0);
+      if (j.numtrains < 0) {
+        j.numtrains = 0;
+        gIPRINT("ERROR: Leaving junction '" + j.name + "' which is already empty!");
+      }
+      // Kijk of trein keert
+      const ptr = getnextcircuit(j, j.workingdir, null);
+      if (ptr !== null) {
+        if (getcircuitstate(ptr) !== STATE_BLOCKED) {
+          isreversing = 1;
+        }
+      }
+    }
+    // Verwijder trein uit lijst
+    let i = 0;
+    const num = j.trainlist.length;
+    while (i < num) {
+      if (j.trainlist[i] === t) {
+        j.trainlist = removeptrfromlist(j.trainlist, i);
+        break;
+      }
+      i += 1;
+    }
+  } else {
+    gIPRINT("ERROR: Leaving circuit of unknown type!");
+  }
+
+  // Unlock verdere rijweg als trein keert
+  if (isreversing === 1) {
+    let ptr = circ;
+    while (true) {
+      if (ptr === null) {
+        break;
+      } else if (ptr.type === TYPE_CIRCUIT) {
+        const c = ptr;
+        c.lockedbytrain = 0;
+        if (c.lockedbysignal === null && c.lockedbydirlock === 0) {
+          setcircuitstate(c, STATE_FREE);
+        } else {
+          setcircuitstate(c, STATE_RESERVED);
+          if (c.dirlock !== null) {
+            dirlockleave(c);
+          }
+        }
+        const dir = c.workingdir;
+        if (c.signal[dir] !== null) {
+          break;
+        }
+        ptr = getnextcircuit(c, c.workingdir, null);
+      } else if (ptr.type === TYPE_JUNCTION) {
+        const j = ptr;
+        j.lockedbytrain = 0;
+        if (j.lockedbysignal === null) {
+          j.state = STATE_FREE;
+        } else {
+          j.state = STATE_RESERVED;
+        }
+        drawjunction(j, 0);
+        ptr = getnextcircuit(j, j.workingdir, null);
+      } else {
+        gIPRINT("UNLOCKING UNKNOWN TYPE!");
+        break;
+      }
+    }
+  }
+}
+
+function getnextcircuit(cur, dir, last) {
+  // DIVERGENCE: null check first (OPL reads PEEKW(cur@) before `cur@=NULL`).
+  if (cur === null || (dir !== DIR_UP && dir !== DIR_DN)) {
+    return null;
+  }
+  const type = cur.type;
+  if (type === TYPE_CIRCUIT) {
+    return cur.connect[dir];
+  } else if (type === TYPE_JUNCTION) {
+    if (cur.basedir === dir) {
+      const jndir = INT(cur.dir + 0.5);
+      if (last !== null && cur.connect[jndir] !== last) {
+        return null;
+      } else {
+        return cur.connect[JN_DIR_BASE];
+      }
+    } else {
+      const jndir = INT(cur.dir + 0.5);
+      return cur.connect[jndir];
+    }
+  } else {
+    // OPL: gAT/gPRINT debug dump + blocking GET - unreachable for panels
+    // this port loads; gIPRINT + null keeps the failure visible.
+    gIPRINT("ERROR: Current circuit is of unknown type!");
+    return null;
+  }
+}
+
+function getcircuitstate(circ) {
+  const type = circ.type;
+  if (type === TYPE_CIRCUIT) {
+    return circ.state;
+  } else if (type === TYPE_JUNCTION) {
+    if (circ.dir === circ.tgt_dir) {
+      return circ.state;
+    } else {
+      return STATE_BLOCKED;
+    }
+  } else {
+    gIPRINT("ERROR: Reading state of unknown circuit type!");
+  }
+}
+
+function getcircuittrainlist(ptr) {
+  if (ptr.type === TYPE_CIRCUIT) {
+    return ptr.trainlist;
+  } else if (ptr.type === TYPE_JUNCTION) {
+    return ptr.trainlist;
+  } else {
+    return null;
+  }
+}
+
+function getcircuitworkingdir(circ) {
+  const type = circ.type;
+  if (type === TYPE_CIRCUIT) {
+    return circ.workingdir;
+  } else if (type === TYPE_JUNCTION) {
+    return circ.workingdir;
+  } else {
+    gIPRINT("ERROR: Reading dir of unknown circuit type!");
+  }
+}
+
+function getcircuitlength(ptr) {
+  if (ptr.type === TYPE_CIRCUIT) {
+    return ptr.length;
+  } else if (ptr.type === TYPE_JUNCTION) {
+    return ptr.length;
+  } else {
+    gIPRINT("Cannot read length of unknown type!");
+    return 0;
+  }
+}
+
+function canlockcircuitbysignal(ptr, dir, s) {
+  // Kijkt of het circuit gelockt kan worden in de goeie
+  // richting en geeft dit terug als CANLOCK
+  if (ptr.type === TYPE_CIRCUIT) {
+    const c = ptr;
+    if ((c.lockedbysignal === null || c.lockedbysignal === s) &&
+        (c.state === STATE_FREE || (c.state !== STATE_FREE && c.workingdir === dir))) {
+      return CANLOCK_YES;
+    } else if ((c.lockedbysignal === null || c.lockedbysignal === s) &&
+               c.state === STATE_BLOCKED) {
+      return CANLOCK_SHUNT;
+    } else {
+      return CANLOCK_NO;
+    }
+  } else {
+    const jn = ptr;
+    if ((jn.lockedbysignal === null || jn.lockedbysignal === s) &&
+        (jn.state === STATE_FREE || (jn.state !== STATE_FREE && jn.workingdir === dir))) {
+      return CANLOCK_YES;
+    } else if ((jn.lockedbysignal === null || jn.lockedbysignal === s) &&
+               jn.state === STATE_BLOCKED) {
+      return CANLOCK_SHUNT;
+    } else {
+      return CANLOCK_NO;
+    }
+  }
+}
+
+function lockcircuitbysignal(ptr, dir, s) {
+  // Lockt een circuit aan een sein. Controleer eerst
+  // met canlockcircuitbysignal: of dit kan!
+  if (s === null) {
+    return ERR_UNKNOWNSIGNAL;
+  }
+  if (ptr.type === TYPE_CIRCUIT) {
+    const c = ptr;
+    c.lockedbysignal = s;
+    c.workingdir = dir;
+    if (c.state === STATE_FREE) {
+      setcircuitstate(c, STATE_RESERVED);
+    }
+    if (c.dirlock !== null) {
+      dirlockenter(c);
+    }
+  } else {
+    const jn = ptr;
+    jn.lockedbysignal = s;
+    jn.workingdir = dir;
+    if (jn.state === STATE_FREE) {
+      jn.state = STATE_RESERVED;
+    }
+    if (ptr.dir === ptr.tgt_dir) {
+      drawjunction(ptr, FALSE);
+    } else {
+      drawjunction(ptr, TRUE);
+    }
+  }
+}
+
+function lockcircuitbytrain(ptr) {
+  if (ptr.type === TYPE_CIRCUIT) {
+    ptr.lockedbytrain = 1;
+  } else {
+    ptr.lockedbytrain = 1;
+  }
+}
+
+function lockcircuitbydirlock(c) {
+  c.lockedbydirlock = 1;
+  if (c.state === STATE_FREE) {
+    setcircuitstate(c, STATE_RESERVED);
+    dirlockenter(c);
+  }
+}
+
+function canreleasecircuitbysignal(ptr, s) {
+  if (ptr.type === TYPE_CIRCUIT) {
+    if (ptr.lockedbysignal === s) return 1;
+    else return 0;
+  } else {
+    if (ptr.lockedbysignal === s) return 1;
+    else return 0;
+  }
+}
+
+function releasecircuitbysignal(ptr) {
+  // Let op! eerst kijken of wel kan!
+  if (ptr.type === TYPE_CIRCUIT) {
+    const c = ptr;
+    c.lockedbysignal = null;
+    if (c.lockedbysignal === null && c.lockedbytrain === 0 && c.lockedbydirlock === 0 &&
+        c.state === STATE_RESERVED) {
+      setcircuitstate(c, STATE_FREE);
+    }
+    if (c.dirlock !== null) {
+      dirlockleave(c);
+    }
+  } else {
+    const jn = ptr;
+    jn.lockedbysignal = null;
+    // Source reads unassigned LOCAL c@ here (OPL UB): the lockedbydirlock
+    // term is dropped; junctions never set lockedbydirlock anyway.
+    if (jn.lockedbysignal === null && jn.lockedbytrain === 0 &&
+        jn.state === STATE_RESERVED) {
+      jn.state = STATE_FREE;
+      if (ptr.dir === ptr.tgt_dir) {
+        drawjunction(ptr, FALSE);
+      } else {
+        drawjunction(ptr, TRUE);
+      }
+    }
+  }
+}
+
+function releasecircuitbydirlock(c) {
+  c.lockedbydirlock = 0;
+  if (c.lockedbysignal === null && c.lockedbytrain === 0) {
+    setcircuitstate(c, STATE_FREE);
+    let next = getnextcircuit(c, DIR_UP, null);
+    if (next !== null) {
+      if (next.type === TYPE_CIRCUIT) {
+        if (next.dirlock_name === c.dirlock_name && next.lockedbydirlock !== 0) {
+          dirlockleave(next);
+        }
+      }
+    }
+    next = getnextcircuit(c, DIR_DN, null);
+    if (next !== null) {
+      if (next.type === TYPE_CIRCUIT) {
+        if (next.dirlock_name === c.dirlock_name && next.lockedbydirlock !== 0) {
+          dirlockleave(next);
+        }
+      }
+    }
+  }
+}
+
+function dirlockleave(c) {
+  let canrelease = 1;
+  if (getcircuitstate(c) === STATE_BLOCKED) {
+    canrelease = 0;
+  }
+  let tmp = getnextcircuit(c, DIR_UP, null);
+  if (tmp !== null) {
+    if (getcircuitstate(tmp) !== STATE_FREE) {
+      if (tmp.type === TYPE_CIRCUIT) {
+        if (tmp.workingdir === DIR_DN) canrelease = 0;
+      } else {
+        if (tmp.workingdir === DIR_DN) canrelease = 0;
+      }
+    }
+  }
+  tmp = getnextcircuit(c, DIR_DN, null);
+  if (tmp !== null) {
+    if (getcircuitstate(tmp) !== STATE_FREE) {
+      if (tmp.type === TYPE_CIRCUIT) {
+        if (tmp.workingdir === DIR_UP) canrelease = 0;
+      } else {
+        if (tmp.workingdir === DIR_UP) canrelease = 0;
+      }
+    }
+  }
+  if (canrelease === 1) {
+    releasecircuitbydirlock(c);
+  }
+}
+
+function dirlockenter(c) {
+  c.lockedbydirlock = TRUE;
+  let tmp = getnextcircuit(c, DIR_UP, null);
+  if (tmp !== null) {
+    if (tmp.type === TYPE_CIRCUIT) {
+      if (tmp.dirlock_name === c.dirlock_name && getcircuitstate(tmp) === STATE_FREE) {
+        tmp.workingdir = DIR_UP;
+        lockcircuitbydirlock(tmp);
+      }
+    }
+  }
+  tmp = getnextcircuit(c, DIR_DN, null);
+  if (tmp !== null) {
+    if (tmp.type === TYPE_CIRCUIT) {
+      if (tmp.dirlock_name === c.dirlock_name && getcircuitstate(tmp) === STATE_FREE) {
+        tmp.workingdir = DIR_DN;
+        lockcircuitbydirlock(tmp);
+      }
+    }
+  }
+}
+
+// ===== js/junction.js =====
+/* ============================================================================
+ * TRDLsim webport - js/junction.js
+ *
+ * Translation of JUNCTION.OPP / JUNCTION.OPH. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: JUNCTION.OPP, JUNCTION.OPH (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT junction -> class junction; connect_name/connect keep OPL 1-based
+ * slots (connect_name$(3,255) -> ["","","",""]). OPL ALLOC treated as
+ * zero-filled (workingdir% never assigned by createjunction).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class junction {
+  constructor() {
+    this.type = TYPE_JUNCTION;
+    this.name = "";
+    this.state = STATE_FREE;
+    this.numtrains = 0;
+    this.length = 0;
+    this.speedlim = 0;
+    this.lockedbysignal = null;   // addr van signal
+    this.lockedbytrain = 0;       // true, false
+    this.connect_name = ["", "", "", ""];
+    this.connect = [null, null, null, null];
+    this.basedir = 0;
+    this.dir = 0;
+    this.tgt_dir = 0;
+    this.dirspeed = 0;
+    this.x = 0;
+    this.y = 0;
+    this.sprite = 0;
+    this.defaultdir = DIR_NONE;
+    this.pair_name = "";
+    this.pair = null;             // gekoppelde wissel
+    this.pair_asym = 0;           // is 1 als asymmetrisch
+    this.slip_name = "";
+    this.slip = null;
+    this.slip_alt = null;
+    this.workingdir = 0;
+    this.trainlist = [];
+  }
+}
+
+function createjunction(name, base_name, nor_name, alt_name, basedir, len, lim, dir, speed, x, y, sprite, pair) {
+  const addr = new junction();
+  addr.name = name;
+  addr.connect_name[JN_DIR_BASE] = base_name;
+  addr.connect_name[JN_DIR_NOR] = nor_name;
+  addr.connect_name[JN_DIR_ALT] = alt_name;
+  addr.basedir = basedir;
+  addr.length = len;
+  addr.speedlim = lim;
+  addr.dir = dir;
+  addr.tgt_dir = dir;
+  addr.dirspeed = speed;
+  addr.x = x;
+  addr.y = y;
+  addr.sprite = sprite;
+  addr.pair_name = pair;
+  addr.trainlist = createlist();
+  junctionlist = addptrlist(junctionlist, addr);
+  return addr;
+}
+
+function getjunctionbyname(tgtname) {
+  let i = 0;
+  const num = junctionlist.length;
+  while (i < num) {
+    const jn = junctionlist[i];
+    if (UPPER$(jn.name) === UPPER$(tgtname)) return jn;
+    i += 1;
+  }
+  return null;
+}
+
+function drawjunction(jn, busy) {
+  gUSE(panel_window);
+  gAT(TILE_WIDTH * jn.x, TILE_HEIGHT * jn.y);
+  if (busy === 0) {
+    gCOPY(bmp_junction, TILE_WIDTH * jn.sprite, TILE_HEIGHT * jn.state, TILE_WIDTH, TILE_HEIGHT, 3);
+  } else {
+    gCOPY(bmp_junction, TILE_WIDTH * jn.sprite, TILE_HEIGHT * STATE_BLOCKED, TILE_WIDTH, TILE_HEIGHT, 3);
+  }
+}
+
+function activatejunction(jn) {
+  activejnlist = addptrlist(activejnlist, jn);
+}
+
+function deactivatejunction(jn) {
+  let i = 0;
+  let num = activejnlist.length;
+  while (i < num) {
+    if (activejnlist[i] === jn) {
+      activejnlist = removeptrfromlist(activejnlist, i);
+      i -= 1;
+      num -= 1;
+    }
+    i += 1;
+  }
+}
+
+function updatejunctions() {
+  let i = 0;
+  let num = activejnlist.length;
+  while (i < num) {
+    const jn = activejnlist[i];
+    const tgt = jn.tgt_dir;
+    if (jn.dir < tgt) {
+      jn.dir = jn.dir + jn.dirspeed * delta;
+      if (jn.dir > tgt) {
+        jn.dir = jn.tgt_dir;
+      }
+    } else if (jn.dir > tgt) {
+      jn.dir = jn.dir - jn.dirspeed * delta;
+      if (jn.dir < tgt) {
+        jn.dir = jn.tgt_dir;
+      }
+    }
+    if (jn.dir === jn.tgt_dir) {
+      drawjunction(jn, 0);
+      deactivatejunction(jn);
+      i -= 1;
+      num -= 1;
+    }
+    i += 1;
+  }
+}
+
+function cansetjunctiondir(jn, tgt) {
+  if (jn.tgt_dir === tgt) {
+    return 1;
+  }
+  let can = 1;
+  if (jn.lockedbysignal !== null || jn.lockedbytrain !== 0) {
+    can = 0;
+  }
+  if (jn.pair !== null) {
+    const pair = jn.pair;
+    if (pair.lockedbysignal !== null || pair.lockedbytrain !== 0) {
+      can = 0;
+    }
+  }
+  return can;
+}
+
+function setjunctiondir(jn, tgt) {
+  if (jn.tgt_dir === tgt) {
+    return;
+  }
+  jn.tgt_dir = tgt;
+  activatejunction(jn);
+  drawjunction(jn, 1);
+  if (jn.pair !== null) {
+    let pair_tgt;
+    if (jn.pair_asym === 0) {
+      pair_tgt = tgt;
+    } else if (tgt === JN_DIR_NOR) {
+      pair_tgt = JN_DIR_ALT;
+    } else {
+      pair_tgt = JN_DIR_NOR;
+    }
+    const pair = jn.pair;
+    pair.tgt_dir = pair_tgt;
+    activatejunction(pair);
+    drawjunction(pair, 1);
+  }
+}
+
+// ===== js/signal.js =====
+/* ============================================================================
+ * TRDLsim webport - js/signal.js
+ *
+ * Translation of SIGNAL.OPP / SIGNAL.OPH. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: SIGNAL.OPP, SIGNAL.OPH (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT signal -> class signal; locklist is a JS array of circuit/junction
+ * pointers (list.js). OPL ALLOC zero-fill: aspect stays 0 (=SIG_ASPECT_RED)
+ * - never assigned by createsignal, and updatesignal RETURNs before the
+ * aspect/draw block for BUFFER/PORTAL/UNPROTECTED (OPL does the same).
+ * berthhandle: NULL -> null (window id or null). speed%=NULL -> null (dead
+ * field, never read). nextsig/dir/last/temp are function-locals shared
+ * across the aspect walk and the berth-passing block exactly as in OPL
+ * (LOCAL zero-init, no reset between the two sections).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class signal {
+  constructor() {
+    this.name = "";
+    this.dir = 0;
+    this.link_name = "";
+    this.link = null;             // gekoppeld circuit
+    this.type = 0;                // MAN, AUTO, BUFFER, PORTAL, UNPROTECTED
+    this.mode = 0;                // Rijden op zicht?
+    this.state = 0;               // OFF, ACTIVE, CANCEL
+    this.x = 0;
+    this.y = 0;
+    this.sprite = 0;
+    this.aspect = 0;              // zero-fill: 0 = SIG_ASPECT_RED (OPL ALLOC)
+    this.laststate = 0;
+    this.lastaspect = 0;
+    this.speed = null;            // NULL = geen limiet (dode veld)
+    this.berth = "";
+    this.berthhandle = null;
+    this.lastberth = "";
+    this.berthx = 0;
+    this.berthy = 0;
+    this.berthalign = 0;
+    this.berthgroup = "";
+    this.berthname = "";
+    this.berthapproachname = "";
+    this.showname = "";
+    this.locklist = null;         // ptrlijst met gelockte circuits
+    this.canceltimer = 0;
+    this.route = "";
+    this.route_through = 0;
+    this.route_unprotected = 0;
+    this.route_auto = 0;
+  }
+}
+
+function createsignal(name, dir, block, type, x, y, sprite, berthx, berthy, berthalign) {
+  const addr = new signal();
+  addr.name = name;
+  addr.dir = dir;
+  addr.link_name = block;
+  addr.link = null;
+  addr.type = type;
+  addr.mode = SIG_MODE_NOR;
+  addr.x = x;
+  addr.y = y;
+  addr.sprite = sprite;
+  addr.berthx = berthx;
+  addr.berthy = berthy;
+  addr.berthalign = berthalign;
+  addr.berth = "";
+  addr.berthhandle = null;
+  addr.lastberth = "";
+  addr.speed = null;              // NULL=geen limiet
+  addr.laststate = STATE_FREE;
+  addr.lastaspect = SIG_ASPECT_UNDEFINED;
+  addr.showname = "";
+  addr.canceltimer = 0;
+  addr.locklist = null;
+  if (type === SIG_TYPE_AUTO) {
+    addr.state = SIG_STATE_ACTIVE;
+  } else {
+    addr.state = SIG_STATE_OFF;
+  }
+  addr.berthgroup = "";
+  addr.berthname = "";
+  addr.berthapproachname = "";
+  addr.route = "";
+  addr.route_through = 0;
+  addr.route_unprotected = 0;
+  addr.route_auto = 0;
+  signallist = addptrlist(signallist, addr);
+  return addr;
+}
+
+function updatesignal(s) {
+  let aspect, state, nextsig = null, dir;
+  let c = null, last = null, temp = null, c2;
+  let j;
+  let berth;
+
+  // Kijk of tijd bespaard kan worden op MAN seinen
+  if (s.type === SIG_TYPE_MAN) {
+    if (s.state === SIG_STATE_CANCEL) {
+      s.canceltimer = s.canceltimer - delta * signallist.length / sigsperframe;
+      c = s.link;
+      if (s.canceltimer <= 0 || c.state === STATE_FREE) {
+        //				printmessage:("~Cancelling "+s.name+" complete!")
+        signalreleaselocks(s);
+        s.state = SIG_STATE_OFF;
+        s.mode = SIG_MODE_NOR;
+      }
+    }
+    if ((s.state === SIG_STATE_OFF && s.lastaspect === SIG_ASPECT_RED && s.aspect === SIG_ASPECT_RED) ||
+        (s.state === SIG_STATE_CANCEL && s.aspect === SIG_ASPECT_RED)) {
+      return;
+    }
+  }
+
+  // Bepaal aspect voor speciale gevallen
+  aspect = -1;
+  if (s.state !== SIG_STATE_ACTIVE && s.type === SIG_TYPE_MAN) {
+    aspect = SIG_ASPECT_RED;
+    // Let op: geen return ivm SPADs detecteren!
+  } else if (s.type === SIG_TYPE_BUFFER) {
+    aspect = SIG_ASPECT_RED;
+    return;
+  } else if (s.type === SIG_TYPE_PORTAL) {
+    s.aspect = SIG_ASPECT_GREEN;
+    c = s.link;
+    if (s.laststate === STATE_BLOCKED && c.state !== STATE_BLOCKED && s.berthhandle !== null) {
+      clearberth(s);
+    }
+    s.laststate = c.state;
+    return;
+  } else if (s.type === SIG_TYPE_UNPROTECTED) {
+    s.aspect = SIG_ASPECT_SHUNT;
+    c = s.link;
+    if (s.laststate === STATE_BLOCKED && c.state !== STATE_BLOCKED && s.berthhandle !== null) {
+      clearberth(s);
+    }
+    s.laststate = c.state;
+    return;
+  }
+
+  // Bepaal ASPECT
+  c = s.link;
+  temp = c;
+  dir = s.dir;
+  last = null;
+  c = getnextcircuit(temp, dir, last);
+  if (c !== null) {
+    if (c.type === TYPE_CIRCUIT) {
+      if (c.dirchange === 1) {
+        dir = oppositedir(dir);
+      }
+    }
+  }
+  last = temp;
+  while (aspect === -1) {
+    if (c === null) {
+      aspect = SIG_ASPECT_RED;
+      break;
+    } else {
+      if (c.type === TYPE_JUNCTION) {
+        j = c;
+        if (j.tgt_dir !== j.dir) {
+          aspect = SIG_ASPECT_RED;
+          break;
+        }
+      }
+      state = getcircuitstate(c);
+      if (state === STATE_BLOCKED) {
+        if (s.mode === SIG_MODE_SHUNT) {
+          aspect = SIG_ASPECT_SHUNT;
+        } else {
+          aspect = SIG_ASPECT_RED;
+        }
+        break;
+      }
+      if ((state === STATE_FREE && s.type === SIG_TYPE_MAN)) {
+        aspect = SIG_ASPECT_RED;
+        break;
+      }
+      if ((state === STATE_RESERVED && getcircuitworkingdir(c) !== s.dir)) {
+        aspect = SIG_ASPECT_RED;
+        break;
+      }
+      if (c.type === TYPE_CIRCUIT) {
+        nextsig = c.signal[dir];
+        if (nextsig !== null) {
+          if (s.mode === SIG_MODE_SHUNT) {
+            aspect = SIG_ASPECT_SHUNT;
+          } else if (nextsig.type === SIG_TYPE_BUFFER) {
+            aspect = SIG_ASPECT_YELLOW;
+            break;
+          } else if (nextsig.type === SIG_TYPE_PORTAL) {
+            aspect = SIG_ASPECT_GREEN;
+            break;
+          } else if (nextsig.type === SIG_TYPE_UNPROTECTED) {
+            aspect = SIG_ASPECT_RED;
+            break;
+          } else {
+            if (nextsig.aspect === SIG_ASPECT_RED || nextsig.aspect === SIG_ASPECT_SHUNT) {
+              aspect = SIG_ASPECT_YELLOW;
+              break;
+            }
+            aspect = SIG_ASPECT_GREEN;
+          }
+          break;
+        }
+      }
+    }
+    temp = c;
+    c = getnextcircuit(temp, dir, last);
+    if (c !== null) {
+      if (c.type === TYPE_CIRCUIT) {
+        if (c.dirchange === 1) {
+          dir = oppositedir(dir);
+        }
+      }
+    }
+    last = temp;
+  }
+
+  // Stel aspect in
+  s.aspect = aspect;
+
+  // Teken sein
+  if (aspect !== s.lastaspect) {
+    gUSE(panel_window);
+    gAT(s.x * TILE_WIDTH, s.y * TILE_HEIGHT);
+    gCOPY(bmp_signal, s.sprite * TILE_WIDTH, s.aspect * TILE_HEIGHT, TILE_WIDTH, TILE_HEIGHT, 3);
+  }
+
+  // Geef berth door als sein is gepasseerd
+  // en verwijder locks
+  c = s.link;
+  c2 = c;
+  c = getnextcircuit(c, dir, null);
+  if (c !== null) {
+    if (c.type === TYPE_CIRCUIT) {
+      if (c.dirchange === 1) {
+        dir = oppositedir(dir);
+      }
+    }
+  }
+  if (c !== null) {
+    if ((getcircuitstate(c) === STATE_BLOCKED && s.laststate !== STATE_BLOCKED &&
+         s.lastaspect !== SIG_ASPECT_RED && c2.state === STATE_BLOCKED)) {
+      s.laststate = c.state;
+      // Sein springt op rood
+      // Release locks als sein handmatig en niet op auto
+      if (s.type === SIG_TYPE_MAN) {
+        //				printmessage:("~-Manual signal "+s.name+" passed")
+        if (s.state === SIG_STATE_ACTIVE) { // AND mode=NOR // changed 02-05-2013
+          signalsettrainlocks(s);
+          if (s.mode === SIG_MODE_NOR) {
+            signalreleaselocks(s);
+            s.state = SIG_STATE_OFF;
+          }
+          //					printmessage:("~-Signal "+s.name+" deactivated")
+        } else if (s.state !== SIG_STATE_ACTIVE) {
+          printmessage("!SIGNAL " + s.name + " PASSED AT DANGER");
+        }
+      }
+      // Geef berth door
+      // nextsig werkt niet, omdat pad is geblokkeerd door
+      // eigen trein...
+      berth = s.berth;
+      // Zoek volgend sein
+      while (c !== null && nextsig === null) {
+        if (c.type === TYPE_CIRCUIT) {
+          nextsig = c.signal[dir];
+        }
+        temp = c;
+        c = getnextcircuit(temp, dir, last);
+        if (c !== null) {
+          if (c.type === TYPE_CIRCUIT) {
+            if (c.dirchange === 1) {
+              dir = oppositedir(dir);
+            }
+          }
+        }
+        last = temp;
+      }
+      clearberth(s);
+      if (nextsig !== null) {
+        if (berth !== "") {
+          setberth(nextsig, berth);
+        } else if (c2.workingdir === s.dir) {
+          setberth(nextsig, GEN$(alarm_nr, 6));
+          PRINT(CHR$(7) + CHR$(7) + CHR$(7));
+          printmessage("ALARM NUMBER " + GEN$(alarm_nr, 6) + " GENERATED");
+          alarm_nr += 1;
+        }
+      }
+    } else {
+      s.laststate = c.state;
+    }
+  }
+  s.lastaspect = aspect;
+}
+
+function signalreleaselocks(s) {
+  if (s.locklist === null) {
+    printmessage("~locklist=NULL");
+    return;
+  }
+  const num = s.locklist.length;
+  let i = 0;
+  while (i < num) {
+    const ptr = s.locklist[i];
+    releasecircuitbysignal(ptr);
+    i += 1;
+  }
+  s.locklist = null;
+}
+
+function signalsettrainlocks(s) {
+  if (s.locklist === null) {
+    return;
+  }
+  const num = s.locklist.length;
+  let i = 0;
+  while (i < num) {
+    const ptr = s.locklist[i];
+    lockcircuitbytrain(ptr);
+    i += 1;
+  }
+}
+
+function updatesignals() {
+  // Gebruik overbodige framerate voor seinen
+  const numsigs = signallist.length;
+  let i = 0;
+  while (i < sigsperframe) {
+    cur_sig += 1;
+    if (cur_sig >= numsigs) {
+      cur_sig = 0;
+    }
+    const cursig = signallist[cur_sig];
+    updatesignal(cursig);
+    i += 1;
+  }
+}
+
+function getsignalbyname(tgtname) {
+  let i = 0;
+  const num = signallist.length;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.name) === UPPER$(tgtname)) {
+      return s;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function getsignalbyberthname(group, name) {
+  let i = 0;
+  const num = signallist.length;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(name) === UPPER$(s.berthname) && UPPER$(group) === UPPER$(s.berthgroup)) {
+      return s;
+    }
+    i += 1;
+  }
+  return null;
+}
+
+function setberth(s, string) {
+  let hWnd, align;
+  let x, y, w;
+  let i, num, txt;
+  let ttb, delay;
+
+  if (s.showname === "") {
+    txt = string;
+  } else {
+    txt = "[" + s.showname + "]";
+  }
+
+  if (s.showname === "" && s.berthapproachname !== "") {
+    delay = "";
+    ttb = gettimetablebyname(txt);
+    if (ttb !== null) {
+      if (ttb.delay > 0) {
+        delay = " (+" + NUM$(ttb.delay, 5) + ")";
+      } else if (ttb.delay < 0) {
+        delay = " (" + NUM$(ttb.delay, 5) + ")";
+      }
+    }
+    printmessage("#" + s.berthapproachname + ": train " + txt + " approaching" + delay);
+  }
+
+  hWnd = s.berthhandle;
+  align = s.berthalign;
+  if (hWnd !== null) {
+    gCLOSE(hWnd);
+    num = berthlist.length;
+    i = num - 1;
+    while (i >= 0) {
+      if (berthlist[i] === hWnd) {
+        berthlist = removeintfromlist(berthlist, i);
+      }
+      i -= 1;
+    }
+  }
+  w = LEN(txt) * 4;
+  y = s.berthy * 8;
+  if (align === TEXT_ALIGN_RIGHT) {
+    x = s.berthx * 4 - w + 4;
+  } else {
+    x = s.berthx * 4;
+  }
+  hWnd = gCREATE(x - viewx, y - viewy, w, 8, 1);
+  berthlist = addintlist(berthlist, hWnd);
+  s.berth = string;
+  if (s.berth === "") {
+    drawtext4x8(txt, 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_NORMAL);
+  } else {
+    drawtext4x8(txt, 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_INVERTED);
+  }
+  s.berthhandle = hWnd;
+  gORDER(console_window, 2);
+  gORDER(console_message_window, 1);
+  gUSE(panel_window);
+}
+
+function showberthname(s, txt) {
+  let x, y, w, align, i, num, hWnd;
+  s.showname = txt;
+
+  hWnd = s.berthhandle;
+  align = s.berthalign;
+  if (hWnd !== null) {
+    gCLOSE(hWnd);
+    num = berthlist.length;
+    i = num - 1;
+    while (i >= 0) {
+      if (berthlist[i] === hWnd) {
+        berthlist = removeintfromlist(berthlist, i);
+      }
+      i -= 1;
+    }
+  }
+  w = (LEN(txt) + 2) * 4;
+  y = s.berthy * 8;
+  if (align === TEXT_ALIGN_RIGHT) {
+    x = s.berthx * 4 - w + 4;
+  } else {
+    x = s.berthx * 4;
+  }
+  hWnd = gCREATE(x - viewx, y - viewy, w, 8, 1);
+  berthlist = addintlist(berthlist, hWnd);
+  if (s.berth === "") {
+    drawtext4x8("[" + txt + "]", 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_NORMAL);
+  } else {
+    drawtext4x8("[" + txt + "]", 0, 0, TEXT_ALIGN_LEFT, TEXT_STYLE_INVERTED);
+  }
+  s.berthhandle = hWnd;
+  gORDER(console_window, 2);
+  gORDER(console_message_window, 1);
+  gUSE(panel_window);
+}
+
+function hideberthname(s) {
+  s.showname = "";
+  if (s.berth !== "") {
+    setberth(s, s.berth);
+  } else {
+    clearberth(s);
+  }
+}
+
+function clearberth(s) {
+  let hWnd, num, i;
+  if (s.berthhandle !== null) {
+    hWnd = s.berthhandle;
+    gCLOSE(hWnd);
+    num = berthlist.length;
+    i = num - 1;
+    while (i >= 0) {
+      if (berthlist[i] === hWnd) {
+        berthlist = removeintfromlist(berthlist, i);
+      }
+      i -= 1;
+    }
+    s.berth = "";
+    s.berthhandle = null;
+  }
+
+  if (s.showname !== "") {
+    showberthname(s, s.showname);
+  }
+}
+
+function clearberthbyname(name) {
+  const num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berth) === UPPER$(name)) {
+      clearberth(s);
+    }
+    i += 1;
+  }
+}
+
+function replaceberthbyname(name, newname) {
+  let num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berth) === UPPER$(name)) {
+      setberth(s, newname);
+    }
+    i += 1;
+  }
+
+  // Vervang ook naam van trein
+  num = trainlist.length;
+  i = 0;
+  while (i < num) {
+    const t = trainlist[i];
+    if (UPPER$(t.name) === UPPER$(name)) {
+      t.name = newname;
+    }
+    i += 1;
+  }
+}
+
+function reverseberthbyname(name) {
+  const num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berth) === UPPER$(name)) {
+      reverseberth(s);
+      break;
+    }
+    i += 1;
+  }
+}
+
+function reverseberth(s) {
+  let c, dir, opp;
+  let last = null, temp;
+  c = s.link;
+  dir = oppositedir(s.dir);
+
+  last = null;
+  while (c !== null) {
+    if (c.type === TYPE_CIRCUIT) {
+      opp = c.signal[dir];
+      if (opp !== null) {
+        setberth(opp, s.berth);
+        clearberth(s);
+        break;
+      }
+    }
+    temp = c;
+    c = getnextcircuit(temp, dir, last);
+    last = temp;
+  }
+}
+
+function splitberthbyname(name, newname) {
+  const num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berth) === UPPER$(name)) {
+      // Zoek berth in andere richting
+      let c = s.link;
+      let dir = oppositedir(s.dir);
+      let last = null;
+      while (c !== null) {
+        if (c.type === TYPE_CIRCUIT) {
+          const opp = c.signal[dir];
+          if (opp !== null) {
+            setberth(opp, newname);
+            break;
+          }
+        }
+        const temp = c;
+        c = getnextcircuit(temp, dir, last);
+        last = temp;
+      }
+      break;
+    }
+    i += 1;
+  }
+}
+
+function showberthgroup(group) {
+  const num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berthgroup) === UPPER$(group) && s.berthname !== "") {
+      showberthname(s, s.berthname);
+    }
+    i += 1;
+  }
+}
+
+function hideberthgroup(group) {
+  const num = signallist.length;
+  let i = 0;
+  while (i < num) {
+    const s = signallist[i];
+    if (UPPER$(s.berthgroup) === UPPER$(group) && s.berthname !== "") {
+      hideberthname(s);
+    }
+    i += 1;
+  }
+}
+
+// ===== js/console.js =====
+/* ============================================================================
+ * TRDLsim webport - js/console.js
+ *
+ * Translation of CONSOLE.OPP / CONSOLE.OPH. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: CONSOLE.OPP, CONSOLE.OPH (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * STRUCT s_console -> class s_console (temp$(5,255)/tempnum%(5) keep OPL
+ * 1-based slots). The global console@ is renamed `oplconsole` (a top-level
+ * `console` would shadow the harness/browser console - see AGENTS.md).
+ * NAMING: global telephone@ instance stays `telephone`; the TELEPHONE
+ * console command would call PROC telephone (telephone.opp) - not ported
+ * yet, branch left empty with a comment (resolve with telephone.opp).
+ * `@(interpreter$):(msg)` -> OPL_PROCS[interpreter](msg) (registered below).
+ * GEN$(pointer) debug lines (RES/STATE/JSTATE/ASPECT) print String(obj)
+ * instead of an EPOC address - no address space in JS; debug-only paths.
+ * Branches calling unported PROCs (setroute, createtrain, ...) are only
+ * reachable if those commands are typed - Phase 2b never does.
+ * processmessage is async (QUIT awaits GET); updateconsole awaits it.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class s_console {
+  constructor() {
+    this.curmsg = "";
+    this.interpreter = "";        // functie om verdere info te verwerken
+    this.temp = ["", "", "", "", "", ""];   // temp$(5,255), 1-based
+    this.tempnum = [0, 0, 0, 0, 0, 0];      // tempnum%(5), 1-based
+  }
+}
+
+async function initialiseconsole() {
+  telephone_window = gCREATE(512, 200, 128, 28, 1);
+  gBORDER(0);
+  gFONT(4);
+  gAT(2, 9);
+  gSTYLE(1);
+  gPRINTB("TELEPHONE", 124, 3, 0);
+  gSTYLE(0);
+  gAT(2, 17);
+  gPRINTB("0 Calls waiting", 124, 3, 0);
+  gAT(2, 25);
+  gPRINTB("<Place call>", 124, 3, 0);
+  telephone = new s_telephone();
+  telephone.callerlist = createlist();
+  telephone.functionlist = createlist();
+
+  clock_window = gCREATE(558, 228, 82, 12, 1);
+  gBORDER(0);
+  gFONT(4);
+
+  //score window
+  score_window = gCREATE(512, 228, 46, 12, 1);
+  gBORDER(0);
+  gFONT(4);
+  drawscore(scoredevice);
+
+  console_window = gCREATE(0, 236 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6 + 4, CONSOLE_HEIGHT * 8 + 4, 1);
+  gBORDER(0);
+  oplconsole = new s_console();
+  oplconsole.curmsg = "";
+  oplconsole.interpreter = "";
+  gAT(0, CONSOLE_HEIGHT * 8 - 6);
+  gLINEBY(CONSOLE_WIDTH * 8 + 4, 0);
+  gAT(2, CONSOLE_HEIGHT * 8 + 2);
+  gFONT(4);
+  gPRINT("USR>_");
+
+  console_message_window = gCREATE(2, 239 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6, CONSOLE_HEIGHT * 8 - 9, 1, 1);
+  gFONT(4);
+}
+
+async function updateconsole(key) {
+  // Key handling code
+  if (key !== 0) {
+    gUSE(console_window);
+    if (LOC(CONSOLE_KEYS, UPPER$(CHR$(key))) !== 0 && LEN(oplconsole.curmsg) < CONSOLE_WIDTH - 4) {
+      oplconsole.curmsg = oplconsole.curmsg + UPPER$(CHR$(key));
+    } else if (key === 27) {
+      oplconsole.curmsg = "";
+    } else if (key === 8 && oplconsole.curmsg !== "") {
+      oplconsole.curmsg = LEFT$(oplconsole.curmsg, LEN(oplconsole.curmsg) - 1);
+    } else if (key === 13) {
+      if (oplconsole.interpreter === "") {
+        await processmessage(oplconsole.curmsg);
+      } else {
+        // Roep externe functie aan
+        await OPL_PROCS[oplconsole.interpreter](oplconsole.curmsg);
+      }
+      gUSE(console_window);
+      oplconsole.curmsg = "";
+    }
+    gAT(2, CONSOLE_HEIGHT * 8 + 2);
+    gPRINTB("USR>" + oplconsole.curmsg + "_", CONSOLE_WIDTH * 6);
+  }
+}
+
+async function processmessage(msg) {
+  let string, arg1, arg2, arg3, ptr;
+  let pos;
+  let circ, sig, j;
+  let t, stock, consist;
+  if (msg === "") {
+    return;
+  }
+  // Process console message
+  if (msg === "QUIT" || msg === "EXIT" || msg === "Q") {
+    printmessage("-- simulation ended --");
+    printmessage("press any key to close");
+    SETBACKLIGHTBEHAVIOR(0);
+    await GET();
+    STOP();
+  } else if (LEFT$(msg, 2) === "J ") {	// TIJDELIJK!!!
+    string = RIGHT$(msg, LEN(msg) - 2);
+    arg1 = LEFT$(string, LOC(string, " ") - 1);
+    string = RIGHT$(string, LEN(string) - LOC(string, " "));
+    arg2 = string;
+    ptr = getjunctionbyname(arg1);
+    if (ptr !== null) {
+      setjunctiondir(ptr, LOC("NA", arg2) + 1);
+    } else {
+      printmessage("Wissel '" + arg1 + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 6) === "ENTER ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 6);
+    ptr = getcircuitbyname(string);
+    if (ptr !== null) {
+      entercircuit(ptr, INT(null));
+    } else {
+      printmessage("Circuit '" + string + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 6) === "LEAVE ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 6);
+    ptr = getcircuitbyname(string);
+    if (ptr !== null) {
+      leavecircuit(ptr, INT(null));
+    } else {
+      printmessage("Circuit '" + string + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 4) === "RES ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 4);
+    ptr = getcircuitbyname(string);
+    if (ptr === null) {
+      ptr = getjunctionbyname(LEFT$(string, LEN(string) - 2));
+    }
+    if (ptr !== null && RIGHT$(string, 1) === "D") {
+      //			reservecircuit:(ptr,DIR_DN)
+      printmessage(GEN$(ptr, 16) + " '" + string + "' STATE SET RESERVED");
+    } else if (ptr !== null && RIGHT$(string, 1) === "U") {
+      //			reservecircuit:(ptr,DIR_UP)
+      printmessage(GEN$(ptr, 16) + " '" + string + "' STATE SET RESERVED");
+    } else {
+      printmessage("Bestaat niet");
+    }
+  } else if (LEFT$(msg, 6) === "STATE ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 6);
+    circ = getcircuitbyname(string);
+    if (circ !== null) {
+      printmessage(GEN$(circ, 16) + " '" + string + "' STATE " + GEN$(circ.state, 10));
+    } else {
+      printmessage("Circuit '" + string + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 7) === "JSTATE ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 7);
+    j = getjunctionbyname(string);
+    if (j !== null) {
+      printmessage(GEN$(j, 16) + " '" + string + "' STATE " + GEN$(j.state, 10));
+    } else {
+      printmessage("Junction '" + string + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 7) === "ASPECT ") { // TIJDELIJK
+    string = RIGHT$(msg, LEN(msg) - 7);
+    sig = getsignalbyname(string);
+    if (sig !== null) {
+      printmessage(GEN$(sig, 16) + " '" + string + "' ASPECT " + GEN$(sig.aspect, 10) + "/" + NUM$(sig.lastaspect, 3));
+    } else {
+      printmessage("Sein '" + string + "' bestaat niet!");
+    }
+  } else if (LEFT$(msg, 2) === "C ") {
+    string = RIGHT$(msg, LEN(msg) - 2);
+    clearberthbyname(string);
+  } else if (LEFT$(msg, 2) === "N ") {
+    string = RIGHT$(msg, LEN(msg) - 2);
+    if (LOC(string, " ") !== 0) {
+      arg1 = LEFT$(string, LOC(string, " ") - 1);
+      arg2 = RIGHT$(string, LEN(string) - LEN(arg1) - 1);
+      replaceberthbyname(arg1, arg2);
+    }
+  } else if (LEFT$(msg, 2) === "S ") {
+    string = RIGHT$(msg, LEN(msg) - 2);
+    if (LOC(string, " ") !== 0) {
+      arg1 = LEFT$(string, LOC(string, " ") - 1);
+      arg2 = RIGHT$(string, LEN(string) - LEN(arg1) - 1);
+      splitberthbyname(arg1, arg2);
+    }
+  } else if (LEFT$(msg, 2) === "R ") {
+    string = RIGHT$(msg, LEN(msg) - 2);
+    if (LOC(string, " ") !== 0) {
+      arg1 = LEFT$(string, LOC(string, " ") - 1);
+      arg2 = RIGHT$(string, LEN(string) - LEN(arg1) - 1);
+      replaceberthbyname(arg1, arg2);
+    } else {
+      arg2 = string;
+    }
+    reverseberthbyname(arg2);
+  } else if (LEFT$(msg, 1) === "I") {
+    // interpose berth
+    if (msg === "I") {
+      string = "";
+      pos = 0;
+    } else {
+      string = RIGHT$(msg, LEN(msg) - 2);
+      pos = LOC(string, " ");
+    }
+    if (LEN(string) === 0) {
+      arg1 = "";
+      arg2 = "";
+      arg3 = "";
+    } else if (pos === 0) {
+      arg1 = string;
+      arg2 = "";
+      arg3 = "";
+    } else {
+      arg1 = LEFT$(string, pos - 1);
+      string = RIGHT$(string, LEN(string) - pos);
+      pos = LOC(string, " ");
+      if (pos === 0) {
+        arg2 = string;
+        arg3 = "";
+      } else {
+        arg2 = LEFT$(string, pos - 1);
+        arg3 = RIGHT$(string, LEN(string) - pos);
+      }
+    }
+    printmessage("~Interpose [" + arg1 + "][" + arg2 + "][" + arg3 + "]");
+    oplconsole.temp[1] = arg1;
+    oplconsole.temp[2] = arg2;
+    oplconsole.temp[3] = arg3;
+    if (arg1 === "") {
+      printmessage("Please enter the new train number:");
+      oplconsole.interpreter = "interpose_train";
+    } else if (arg2 === "") {
+      printmessage("Please enter the interpose location:");
+      oplconsole.interpreter = "interpose_group";
+    } else if (arg3 === "") {
+      showberthgroup(arg2);
+      printmessage("Please select the interpose signal:");
+      oplconsole.interpreter = "interpose_berth";
+    } else {
+      sig = getsignalbyberthname(arg2, arg3);
+      if (sig !== null) {
+        setberth(sig, arg1);
+      } else {
+        printmessage("Signal not found");
+      }
+    }
+  } else if (msg === "P") { // Tijdelijk
+    t = createtrain("TEST", DIR_DN, 200);
+    circ = getcircuitbyname("903a");
+    placetrain(t, circ, 20);
+    ptr = circ.signal[DIR_DN];
+    setberth(ptr, t.name);
+    printmessage(GEN$(t.circuitaddrlist.length, 3) + ", " + GEN$(t.circuitposlist[0], 6));
+  } else if (msg === "L") { // Tijdelijk
+    t = gettrainbyname("TEST");
+    changetrainlength(t, 500);
+  } else if (msg === "NAME") { // Tijdelijk
+    string = "$L2$LA$R2$N$M3,2$$x2,+4$";
+    // ADDR by-ref not modelled (no flat memory); parsename unported.
+    parsename(string, "na01me");
+    printmessage(string);
+  } else if (msg === "PING") { // Tijdelijk
+    printmessage("/Press enter...");
+    oplconsole.interpreter = "ping";
+  } else if (msg === "TELEPHONE") { // Tijdelijk
+    // telephone: - PROC telephone (telephone.opp) not ported yet; the
+    // global `telephone` here is the s_telephone instance, not a callable.
+  } else if (LEFT$(msg, 9) === "SHOWNAME ") {
+    string = RIGHT$(msg, LEN(msg) - 9);
+    sig = getsignalbyname(string);
+    if (sig !== null) {
+      showberthname(sig, sig.name);
+    }
+  } else if (LEFT$(msg, 9) === "HIDENAME ") {
+    string = RIGHT$(msg, LEN(msg) - 9);
+    sig = getsignalbyname(string);
+    if (sig !== null) {
+      hideberthname(sig);
+    }
+  } else if (LEFT$(msg, 10) === "SHOWGROUP ") {
+    string = RIGHT$(msg, LEN(msg) - 10);
+    showberthgroup(string);
+  } else if (LEFT$(msg, 10) === "HIDEGROUP ") {
+    string = RIGHT$(msg, LEN(msg) - 10);
+    hideberthgroup(string);
+  } else if (LEFT$(msg, 8) === "COMPARE ") {
+    string = RIGHT$(msg, LEN(msg) - 8);
+    arg1 = LEFT$(string, LOC(string, " ") - 1);
+    arg2 = RIGHT$(string, LEN(string) - LEN(arg1) - 1);
+    printmessage("/Compare " + arg1 + " to " + arg2);
+    if (tmgrcomparename(arg1, arg2)) {
+      printmessage("/Match!");
+    } else {
+      printmessage("/No match");
+    }
+  } else if (LEFT$(msg, 4) === "TTB ") {
+    string = RIGHT$(msg, LEN(msg) - 4);
+    ptr = gettimetablebyname(string);
+    if (ptr !== null) {
+      showtimetable(ptr);
+    } else {
+      printmessage("Not found.");
+    }
+  } else if (LEFT$(msg, 4) === "DAY ") {
+    string = RIGHT$(msg, LEN(msg) - 4);
+    string = tmgrtimetabledaystring(string);
+    printmessage(string);
+  } else if (LEFT$(msg, 6) === "STOCK ") {
+    string = RIGHT$(msg, LEN(msg) - 6);
+    stock = getstockbyname(string);
+    if (stock === null) {
+      printmessage("Unknown stock: " + string);
+    } else {
+      printmessage("Length: " + FIX$(stock.length, 2, 7));
+    }
+  } else if (msg === "CONSIST") {
+    consist = createconsist();
+    stock = getstockbyname("VIRMIV");
+    addstocktoconsist(consist, stock, 1);
+    stock = getstockbyname("VIRMVI");
+    addstocktoconsist(consist, stock, 1);
+    printmessage("Length: " + FIX$(consist.length, 2, 7));
+  } else {
+    if (LOC(msg, " ") === 0) {
+      // display timetable
+      tmgrdisplaytimetable(msg);
+    } else {
+      // set route
+      setroute(msg);
+    }
+  }
+}
+
+function printmessage(msg) {
+  // place message in console
+  gUSE(console_message_window);
+  gSCROLL(0, -8);
+  gAT(0, gHEIGHT() - 1);
+
+  // Toon tekst
+  if (LEFT$(msg, 1) === "~") {
+    // Zwakke boodschap
+    gCOLOR(64, 64, 64);
+    gPRINT(RIGHT$(msg, LEN(msg) - 1));
+    gCOLOR(0, 0, 0);
+  } else if (LEFT$(msg, 1) === "#") {
+    PRINT(CHR$(7));
+    gPRINT(RIGHT$(msg, LEN(msg) - 1));
+  } else if (LEFT$(msg, 1) === "/") {
+    gSTYLE(32);
+    gPRINT(RIGHT$(msg, LEN(msg) - 1));
+    gSTYLE(0);
+  } else if (LEFT$(msg, 1) === "!") {
+    PRINT(CHR$(7) + CHR$(7) + CHR$(7));
+    gSTYLE(1);
+    gPRINT(RIGHT$(msg, LEN(msg) - 1));
+    gSTYLE(0);
+  } else {
+    // Standaard boodschap
+    gPRINT(msg);
+  }
+
+  gUPDATE();
+}
+
+function ping(msg) {
+  printmessage("!PONG!");
+  oplconsole.interpreter = "";
+}
+
+function interpose_train(msg) {
+  if (msg === "") {
+    printmessage("Interpose cancelled");
+    oplconsole.interpreter = "";
+  } else {
+    oplconsole.temp[1] = msg;
+    oplconsole.interpreter = "interpose_group";
+    printmessage("Please enter the interpose location:");
+  }
+}
+
+function interpose_group(msg) {
+  if (msg === "") {
+    printmessage("Interpose cancelled");
+    oplconsole.interpreter = "";
+  } else {
+    oplconsole.temp[2] = msg;
+    oplconsole.interpreter = "interpose_berth";
+    printmessage("Please select the interpose signal:");
+    showberthgroup(msg);
+  }
+}
+
+function interpose_berth(msg) {
+  let s;
+  hideberthgroup(oplconsole.temp[2]);
+  if (msg === "") {
+    printmessage("Interpose cancelled");
+  }
+  oplconsole.interpreter = "";
+  s = getsignalbyberthname(oplconsole.temp[2], msg);
+  if (s !== null) {
+    setberth(s, oplconsole.temp[1]);
+  } else {
+    printmessage("Signal not found");
+  }
+}
+
+// `@(console@->interpreter$):(msg)` target table (opl.js OPL_PROCS).
+OPL_PROCS["ping"] = ping;
+OPL_PROCS["interpose_train"] = interpose_train;
+OPL_PROCS["interpose_group"] = interpose_group;
+OPL_PROCS["interpose_berth"] = interpose_berth;
+
+// ===== js/parser.js =====
+/* ============================================================================
+ * TRDLsim webport - js/parser.js
+ *
+ * Translation of PARSER.OPP. Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Source: PARSER.OPP (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * NAMING: OPL file$ (path) + file% (handle) both drop to `file` - the path
+ * local is `file`, the handle is `fileHandle` (openpanel/parsepanel procs).
+ * getnextargument returns {arg, txt} (by-ref pair -> return object):
+ *   ({arg, txt} = getnextargument(txt));
+ * ONERR pattern: oplOnerr armed with a no-op before try, `return` on the
+ * normal path inside try, catch -> onerrCatch(e) (rethrows when the region
+ * is closed), parseerr body after the catch (async: await GET, STOP).
+ * VAL throws on non-numeric args -> caught by ONERR (same as OPL).
+ * ttpath$(32,255) -> Array(33) (1-based). INCLUDE handles nested .sub via
+ * mainfile (one level only, as OPL). v01 SIZE keeps the source's LEN-8
+ * quirk (dead path: only pre-v0.2 panels). initialisepanel is ported but
+ * NOT called from TRDLsim yet (init.ttb -> setroute unported); it leaks
+ * the file handle like the OPL source (listed as a latent bug).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+function getnextargument(str) {
+  let arg;
+  const pos = LOC(str, ",");
+  if (pos === 0) {
+    arg = str;
+    str = "";
+  } else {
+    arg = LEFT$(str, pos - 1);
+    str = RIGHT$(str, LEN(str) - pos);
+  }
+
+  while (LEFT$(arg, 1) === " ") {
+    arg = RIGHT$(arg, LEN(arg) - 1);
+  }
+  while (RIGHT$(arg, 1) === " ") {
+    arg = LEFT$(arg, LEN(arg) - 1);
+  }
+
+  return { arg: arg, txt: str };
+}
+
+async function openpanel() {
+  let file = "", k;
+  let choice = 0;                  // LOCAL choice%
+  let temp, txt, i;
+  const ttpath = new Array(33).fill("");   // ttpath$(32,255), 1-based
+  let starttime;
+  let ret, fileHandle;
+
+  // file="D:\programmas\TRDLsim\PANEL\*.pnl"
+  file = "D:\\programmas\\TRDLsim\\PANEL\\*.pnl";
+  dINIT("Load panel...", 8);
+  dFILE(file, v => { file = v; }, "File,Folder,Disk", 8 + 128);
+  dBUTTONS("OK", 13 + 512, "Cancel", -27);
+  k = await DIALOG();
+
+  if (k === 0) {
+    STOP();
+  }
+
+  file = LEFT$(file, LEN(file) - 4);
+
+  // Generate route path
+  // trim for '\'
+  PanelDir = file;
+  while (RIGHT$(PanelDir, 1) !== "\\") {
+    PanelDir = LEFT$(PanelDir, LEN(PanelDir) - 1);
+  }
+  fRoute = PanelDir + "route\\";
+
+  // Zoek beschikbare timetables
+  temp = DIR$(PanelDir + "timetable\\");
+  txt = "";
+  i = 0;
+  while (temp !== "" && i < 32) {
+    ttpath[i + 1] = temp;
+    temp = RIGHT$(temp, LEN(temp) - LEN(PanelDir + "timetable\\"));
+    txt += temp + ",";
+
+    temp = DIR$("");
+    i += 1;
+  }
+  txt = LEFT$(txt, LEN(txt) - 1);
+
+  starttime = INT(11.5 * 3600);
+
+  dINIT("Select timetable...", 8);
+  dCHOICE(choice, v => { choice = v; }, "Timetable", txt);
+  dCHOICE(dayofwk, v => { dayofwk = v; }, "Day",
+          "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday,Special");
+  dTIME(starttime, v => { starttime = v; }, "Start time", 8, 0, 86399);
+  dBUTTONS("OK", 13 + 512, "Cancel", -27);
+  k = await DIALOG();
+
+  ttDir = ttpath[choice];
+  time = starttime;
+
+  if (k === 0) {
+    STOP();
+  }
+
+  gUSE(panel_window);
+  gVISIBLE(false);
+  BUSY("Loading panel...", 3);
+
+  // Selecteer goede parser
+  ret = IOOPEN(v => { fileHandle = v; }, file + ".pnl", 0x0000 | 0x0020 | 0x0400);
+  ret = IOREAD(fileHandle, v => { txt = v; }, 255);
+  ret = IOCLOSE(fileHandle);
+  if (UPPER$(txt) === "TRDLSIM V0.2") {
+    // v0.2 versie
+    await parsepanel_v02(file);
+  } else {
+    // v0.1 versie
+    await parsepanel_v01(file);
+  }
+
+  await linkallobjects();
+  BUSY(null);
+  gVISIBLE(true);
+}
+
+async function parsepanel_v02(file) {
+  // File variables
+  let ret, fileHandle;
+  // Line variables
+  let txt = "", arg = "", command = "";
+  // Object variabelen
+  let lasttype;
+  let c = null, j = null, s = null;
+  // Tijdelijke variabelen
+  let x, y;
+  let locname = "", platfname = "", subname, subdir;
+  let msg = "", align, style;
+  let i, num;
+  // Misc variables
+  let offsetX = 0, offsetY = 0;
+  let line_number;
+  let errors;
+  let mainfile;
+  let PanelDir;
+
+  // Initialising
+  offsetX = 0;
+  offsetY = 0;
+  mainfile = -1;
+  gUSE(panel_window);
+  oplOnerr = () => {};              // ONERR parseerr::
+
+  try {
+    // Find the panel path
+    // trim for '\'
+    PanelDir = file;
+    while (RIGHT$(PanelDir, 1) !== "\\") {
+      PanelDir = LEFT$(PanelDir, LEN(PanelDir) - 1);
+    }
+
+    ret = IOOPEN(v => { fileHandle = v; }, file + ".pnl", 0x0000 | 0x0020 | 0x0400);
+    line_number = 1;
+    errors = 0;
+
+    PRINT("Loading panel...");
+
+    // Read file
+    do {
+      // Read line
+      ret = IOREAD(fileHandle, v => { txt = v; }, 255);
+      if (ret < 0) {
+        if (ret === -36 && mainfile !== -1) {
+          IOCLOSE(fileHandle);
+          fileHandle = mainfile;
+          mainfile = -1;
+          continue;
+        } else {
+          break;
+        }
+      }
+      if (txt === "") {
+        continue;
+      }
+      // Trim line
+      while (LEFT$(txt, 1) === " " || LEFT$(txt, 1) === "\t") {
+        txt = RIGHT$(txt, LEN(txt) - 1);
+      }
+      while (RIGHT$(txt, 1) === " " || RIGHT$(txt, 1) === "\t") {
+        txt = LEFT$(txt, LEN(txt) - 1);
+      }
+      // Read command
+      x = LOC(txt, " ");
+      if (x !== 0) {
+        command = UPPER$(LEFT$(txt, x - 1));
+        txt = RIGHT$(txt, LEN(txt) - x);
+      } else {
+        command = txt;
+        txt = "";
+      }
+
+      // Parse line
+      if (command === "SIZE") {
+        // Nieuwe bmp met gegeven maten
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg);
+        gSETWIN(0, 0, x * TILE_WIDTH, y * TILE_HEIGHT);
+        //
+        lasttype = TYPE_NONE;
+
+      } else if (command === "CIRCUIT") {
+        // Nieuw circuit
+        c = createcircuit(txt, "", "", 100, 40);
+        lasttype = TYPE_CIRCUIT;
+
+      } else if (command === "UP" || command === "U") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: UP command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          c.connect_name[DIR_UP] = txt;
+        }
+
+      } else if (command === "DN" || command === "D" || command === "DOWN") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: DN command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          c.connect_name[DIR_DN] = txt;
+        }
+
+      } else if (command === "LEN" || command === "LENGTH") {
+        if (lasttype === TYPE_CIRCUIT) {
+          c.length = VAL(txt);
+        } else if (lasttype === TYPE_JUNCTION) {
+          j.length = VAL(txt);
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: LENGTH command without circuit or junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "LIM" || command === "LIMIT" || command === "SPEEDLIM" || command === "SPEEDLIMIT") {
+        if (lasttype === TYPE_CIRCUIT) {
+          c.speedlim = VAL(txt);
+        } else if (lasttype === TYPE_JUNCTION) {
+          j.speedlim = VAL(txt);
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: LIMIT command without circuit or junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "DIRCHANGE") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: DIRCHANGE command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          c.dirchange = 1;
+        }
+
+      } else if (command === "DIRLOCK") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: DIRLOCK command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          c.dirlock_name = txt;
+        }
+
+      } else if (command === "ELEMENT" || command === "EL" || command === "E") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ELEMENT command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          ({arg, txt} = getnextargument(txt));
+          x = VAL(arg) + offsetX;
+          ({arg, txt} = getnextargument(txt));
+          y = VAL(arg) + offsetY;
+          ({arg, txt} = getnextargument(txt));
+          addelementtocircuit(c, x, y, VAL(arg));
+        }
+
+      } else if (command === "HELEMENTS" || command === "HE") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: HELEMENTS command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          ({arg, txt} = getnextargument(txt));
+          i = VAL(arg) + offsetX;
+          ({arg, txt} = getnextargument(txt));
+          num = VAL(arg) + offsetX;
+          ({arg, txt} = getnextargument(txt));
+          y = VAL(arg) + offsetY;
+          while (i <= num) {
+            addelementtocircuit(c, i, y, 3);
+            i += 1;
+          }
+        }
+
+      } else if (command === "PLATFORM") {
+        if (lasttype !== TYPE_CIRCUIT) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: PLATFORM command without circuit!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          ({arg, txt} = getnextargument(txt));
+          locname = arg;
+          ({arg, txt} = getnextargument(txt));
+          platfname = arg;
+          ({arg, txt} = getnextargument(txt));
+          subname = arg;
+          ({arg, txt} = getnextargument(txt));
+          if (UPPER$(arg) === "D" || UPPER$(arg) === "DN" || UPPER$(arg) === "DOWN") {
+            subdir = DIR_DN;
+          } else if (UPPER$(arg) === "U" || UPPER$(arg) === "UP") {
+            subdir = DIR_UP;
+          } else if (UPPER$(arg) === "B" || UPPER$(arg) === "BOTH") {
+            subdir = DIR_BOTH;
+          } else {
+            subdir = DIR_NONE;
+          }
+          createplatform(locname, platfname, subname, subdir, c);
+        }
+
+      } else if (command === "JUNCTION") {
+        j = createjunction(txt, "", "", "", DIR_UP, 50, 40, JN_DIR_NOR, 0.2, -1, -1, 0, "");
+        lasttype = TYPE_JUNCTION;
+
+      } else if (command === "BASE") {
+        if (lasttype !== TYPE_JUNCTION) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BASE command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          j.connect_name[JN_DIR_BASE] = txt;
+        }
+
+      } else if (command === "NOR") {
+        if (lasttype !== TYPE_JUNCTION) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: NOR command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          j.connect_name[JN_DIR_NOR] = txt;
+        }
+
+      } else if (command === "ALT") {
+        if (lasttype !== TYPE_JUNCTION) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ALT command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          j.connect_name[JN_DIR_ALT] = txt;
+        }
+
+      } else if (command === "BASEDIR") {
+        if (lasttype !== TYPE_JUNCTION) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BASEDIR command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          if (UPPER$(txt) === "U" || UPPER$(txt) === "UP") {
+            j.basedir = DIR_UP;
+          } else if (UPPER$(txt) === "D" || UPPER$(txt) === "DN" || UPPER$(txt) === "DOWN") {
+            j.basedir = DIR_DN;
+          } else {
+            PRINT(CHR$(7));
+            PRINT(txt + " is not a valid direction!");
+            errors += 1;
+          }
+        }
+
+      } else if (command === "SPEED") {
+        if (lasttype !== TYPE_JUNCTION) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: SPEED command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          if (VAL(txt) !== 0) {
+            j.dirspeed = 1.0 / VAL(txt);
+          } else {
+            j.dirspeed = 100;
+          }
+        }
+
+      } else if (command === "POS" || command === "POSITION") {
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        if (lasttype === TYPE_JUNCTION) {
+          j.x = x;
+          j.y = y;
+        } else if (lasttype === TYPE_SIGNAL) {
+          s.x = x;
+          s.y = y;
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: POS command without junction or signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "SPRITE") {
+        if (lasttype === TYPE_JUNCTION) {
+          j.sprite = VAL(txt);
+        } else if (lasttype === TYPE_SIGNAL) {
+          s.sprite = VAL(txt);
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: SPRITE command without junction or signal");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "PAIR") {
+        if (lasttype === TYPE_JUNCTION) {
+          j.pair_name = txt;
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: PAIR command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "SINGLESLIP") {
+        if (lasttype === TYPE_JUNCTION) {
+          j.slip_name = txt;
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: SINGLESLIP command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "PAIR_ASYM") {
+        if (lasttype === TYPE_JUNCTION) {
+          j.pair_asym = 1;
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: PAIR_ASYM command without junction!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (command === "SIGNAL") {
+        s = createsignal(txt, DIR_UP, c.name, SIG_TYPE_AUTO, -1, -1, 0, -1, -1, TEXT_ALIGN_LEFT);
+        lasttype = TYPE_SIGNAL;
+
+      } else if (command === "DIR" || command === "DIRECTION") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: DIR command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          if (UPPER$(txt) === "U" || UPPER$(txt) === "UP") {
+            s.dir = DIR_UP;
+          } else if (UPPER$(txt) === "D" || UPPER$(txt) === "DN" || UPPER$(txt) === "DOWN") {
+            s.dir = DIR_DN;
+          } else {
+            PRINT(CHR$(7));
+            PRINT(txt + " is not a valid direction!");
+            PRINT("   '" + command + " " + txt + "'");
+            errors += 1;
+          }
+        }
+
+      } else if (command === "TYPE") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: TYPE command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          if (UPPER$(txt) === "A" || UPPER$(txt) === "AUT" || UPPER$(txt) === "AUTO") {
+            s.type = SIG_TYPE_AUTO;
+            s.state = SIG_STATE_ACTIVE;
+          } else if (UPPER$(txt) === "M" || UPPER$(txt) === "MAN" || UPPER$(txt) === "MANUAL") {
+            s.type = SIG_TYPE_MAN;
+            s.state = SIG_STATE_OFF;
+          } else {
+            PRINT(CHR$(7));
+            PRINT(txt + " is not a valid signal type!");
+            PRINT("   '" + command + " " + txt + "'");
+            errors += 1;
+          }
+        }
+
+      } else if (command === "LINK") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: LINK command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.link_name = txt;
+        }
+
+      } else if (command === "BERTH") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BERTH command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          ({arg, txt} = getnextargument(txt));
+          s.berthx = VAL(arg) + offsetX;
+          ({arg, txt} = getnextargument(txt));
+          s.berthy = VAL(arg) + offsetY;
+          ({arg, txt} = getnextargument(txt));
+          if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+            s.berthalign = TEXT_ALIGN_LEFT;
+          } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+            s.berthalign = TEXT_ALIGN_RIGHT;
+          } else {
+            PRINT(CHR$(7));
+            PRINT(txt + " is not a valid alignment!");
+            PRINT("   '" + command + " " + txt + "'");
+            errors += 1;
+          }
+        }
+
+      } else if (command === "BERTHNAME") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BERTHNAME command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          ({arg, txt} = getnextargument(txt));
+          s.berthgroup = arg;
+          ({arg, txt} = getnextargument(txt));
+          s.berthname = arg;
+        }
+
+      } else if (command === "BERTHAPPROACH") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BERTHAPPROACH command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.berthapproachname = txt;
+        }
+
+      } else if (command === "ROUTE") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ROUTE command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.route = UPPER$(txt);
+        }
+
+      } else if (command === "ROUTE_THROUGH") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ROUTE_THROUGH command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.route_through = 1;
+        }
+
+      } else if (command === "ROUTE_UNPROTECTED") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ROUTE_UNPROTECTED command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.route_unprotected = 1;
+        }
+
+      } else if (command === "ROUTE_AUTO") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: ROUTE_AUTO command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.route_auto = 1;
+        }
+
+      } else if (command === "BUFFER") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: BUFFER command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.type = SIG_TYPE_BUFFER;
+        }
+
+      } else if (command === "PORTAL") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: PORTAL command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.type = SIG_TYPE_PORTAL;
+        }
+
+      } else if (command === "UNPROTECTED") {
+        if (lasttype !== TYPE_SIGNAL) {
+          PRINT(CHR$(7));
+          PRINT("Invalid: UNPROTECTED command without signal!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        } else {
+          s.type = SIG_TYPE_UNPROTECTED;
+        }
+
+      } else if (command === "SYMBOL") {
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        drawsymbol(x, y, VAL(arg));
+
+      } else if (command === "TEXT") {
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        msg = arg;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          align = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          align = TEXT_ALIGN_RIGHT;
+        } else {
+          align = TEXT_ALIGN_CENTER;
+        }
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "I" || UPPER$(arg) === "INV" || UPPER$(arg) === "INVERTED") {
+          style = TEXT_STYLE_INVERTED;
+        } else {
+          style = TEXT_STYLE_NORMAL;
+        }
+        drawtext4x8(msg, x, y, align, style);
+
+      } else if (command === "OFFSET") {
+        ({arg, txt} = getnextargument(txt));
+        offsetX = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        offsetY = VAL(arg);
+
+      } else if (command === "VIEW") {
+        ({arg, txt} = getnextargument(txt));
+        num = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg);
+        viewpresets[num * 2 + 1] = x + offsetX;
+        viewpresets[num * 2 + 2] = y + offsetY;
+
+      } else if (command === "INCLUDE") {
+        if (mainfile === -1) {
+          mainfile = fileHandle;
+          ret = IOOPEN(v => { fileHandle = v; }, PanelDir + txt + ".sub", 0x0000 | 0x0020 | 0x0400);
+          if (ret !== 0) {
+            PRINT(CHR$(7));
+            PRINT("Error opening '" + txt + ".sub'! (Error code " + NUM$(ret, 3) + ")");
+            errors += 1;
+            fileHandle = mainfile;
+            mainfile = -1;
+          } else {
+            PRINT(" ");
+            PRINT(txt + ".sub:");
+            PRINT(" ");
+          }
+        } else {
+          PRINT(CHR$(7));
+          PRINT("Invalid: nesting subpanels is not allowed!");
+          PRINT("   '" + command + " " + txt + "'");
+          errors += 1;
+        }
+
+      } else if (LEFT$(command, 1) === "!") {
+        // print comment
+        PRINT(RIGHT$(UPPER$(command + " " + txt), LEN(command + txt)));
+
+      } else if (LEFT$(command, 1) === ";" || command === "TRDLSIM") {
+        // ignore
+
+      } else {
+        // Unknown, warning
+        PRINT("Warning: unknown command!");
+        PRINT("   '" + command + " " + txt + "'");
+        errors += 1;
+
+      } //commands
+
+      line_number += 1;
+    } while (true);
+
+    // End of file
+    oplOnerr = null;                 // ONERR OFF
+    if (ret !== -36) {
+      // error
+      gAT(0, 0);
+      gPRINT("ERROR " + GEN$(ret, 10));
+      PRINT("ERROR " + GEN$(ret, 10));
+      await GET();
+      STOP();
+    }
+    ret = IOCLOSE(fileHandle);
+
+    if (errors !== 0) {
+      PRINT("There were errors");
+      PRINT("Press a key to continue...");
+      await GET();
+    }
+
+    return;
+  } catch (e) {
+    if (!onerrCatch(e)) throw e;
+  }
+
+  // parseerr::
+  oplOnerr = null;                   // ONERR OFF
+  PRINT(CHR$(7));
+  PRINT("Parse error!");
+  PRINT(txt);
+  PRINT(ERR$(oplErr));
+  PRINT(ERRX$());
+  await GET();
+  STOP();
+}
+
+async function parsepanel_v01(file) {
+  let fileHandle, ret, txt = "", arg = "";
+  let name = "", up = "", dn = "", len, lim;
+  let x, y, sprite;
+  let base = "", nor = "", alt = "", basedir = "", direction, speed;
+  let block, type, berthx, berthy, berthalign;
+  let locname = "", platfname = "", subname, subdir;
+  let style;
+  let line;
+  let lastcircuit = null;
+  let linetxt;
+  let offsetX = 0, offsetY = 0;
+
+  line = 1;
+  ret = IOOPEN(v => { fileHandle = v; }, file + ".pnl", 0x0000 | 0x0020 | 0x0400);
+
+  offsetX = 0;
+  offsetY = 0;
+
+  gUSE(panel_window);
+
+  oplOnerr = () => {};               // ONERR parseerr::
+  try {
+    do {
+      ret = IOREAD(fileHandle, v => { txt = v; }, 255);
+      if (ret < 0) {
+        break;
+      }
+
+      linetxt = txt;
+
+      // Trim line
+      while (LEFT$(txt, 1) === " " || LEFT$(txt, 1) === "\t") {
+        txt = RIGHT$(txt, LEN(txt) - 1);
+      }
+
+      // Parse line
+      if (LEN(txt) === 0) {
+        // lege string
+      } else if (LEFT$(txt, 1) === "!") {
+        gUPDATE();
+      } else if (LEFT$(txt, 5) === "SIZE ") {
+        // Nieuwe bmp met gegeven maten - source quirk: strips 8, not 5
+        txt = RIGHT$(txt, LEN(txt) - 8);
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg);
+        gSETWIN(0, 0, x * TILE_WIDTH, y * TILE_HEIGHT);
+      } else if (UPPER$(LEFT$(txt, 8)) === "CIRCUIT ") {
+        // Circuit
+        txt = RIGHT$(txt, LEN(txt) - 8);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        up = arg;
+        ({arg, txt} = getnextargument(txt));
+        dn = arg;
+        ({arg, txt} = getnextargument(txt));
+        len = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        lim = VAL(arg);
+        lastcircuit = createcircuit(name, up, dn, len, lim);
+      } else if (UPPER$(LEFT$(txt, 9)) === "DIRCHANGE") {
+        // Circuit verandert richting van trein
+        lastcircuit.dirchange = 1;
+      } else if (UPPER$(LEFT$(txt, 8)) === "ELEMENT ") {
+        // Element
+        txt = RIGHT$(txt, LEN(txt) - 8);
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        sprite = VAL(arg);
+        addelementtocircuit(lastcircuit, x, y, sprite);
+      } else if (UPPER$(LEFT$(txt, 9)) === "PLATFORM ") {
+        // Platform
+        txt = RIGHT$(txt, LEN(txt) - 8);
+        ({arg, txt} = getnextargument(txt));
+        locname = arg;
+        ({arg, txt} = getnextargument(txt));
+        platfname = arg;
+        ({arg, txt} = getnextargument(txt));
+        subname = arg;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "D" || UPPER$(arg) === "DN" || UPPER$(arg) === "DOWN") {
+          subdir = DIR_DN;
+        } else if (UPPER$(arg) === "U" || UPPER$(arg) === "UP") {
+          subdir = DIR_UP;
+        } else if (UPPER$(arg) === "B" || UPPER$(arg) === "BOTH") {
+          subdir = DIR_BOTH;
+        } else {
+          subdir = DIR_NONE;
+        }
+        createplatform(locname, platfname, subname, subdir, lastcircuit);
+      } else if (UPPER$(LEFT$(txt, 9)) === "JUNCTION ") {
+        // Junction
+        txt = RIGHT$(txt, LEN(txt) - 9);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        base = arg;
+        ({arg, txt} = getnextargument(txt));
+        nor = arg;
+        ({arg, txt} = getnextargument(txt));
+        alt = arg;
+        ({arg, txt} = getnextargument(txt));
+        basedir = arg;
+        ({arg, txt} = getnextargument(txt));
+        len = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        lim = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        speed = VAL(arg);
+        if (speed === 0) {
+          speed = 100;
+        } else {
+          speed = (1.0 / speed) * (0.9 + 0.2 * RND());
+        }
+        ({arg, txt} = getnextargument(txt));
+        direction = arg;
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        sprite = VAL(arg);
+        if (UPPER$(basedir) === "D" || UPPER$(basedir) === "DN" || UPPER$(basedir) === "DOWN") {
+          basedir = GEN$(DIR_DN, 10);
+        } else if (UPPER$(basedir) === "U" || UPPER$(basedir) === "UP") {
+          basedir = GEN$(DIR_UP, 10);
+        }
+        if (UPPER$(direction) === "N" || UPPER$(direction) === "NOR" || UPPER$(direction) === "NORMAL") {
+          direction = GEN$(JN_DIR_NOR, 10);
+        } else if (UPPER$(direction) === "A" || UPPER$(direction) === "ALT") {
+          direction = GEN$(JN_DIR_ALT, 10);
+        }
+        createjunction(name, base, nor, alt, VAL(basedir), len, lim, VAL(direction), speed, x, y, sprite, "");
+      } else if (UPPER$(LEFT$(txt, 7)) === "SIGNAL ") {
+        // Signal
+        txt = RIGHT$(txt, LEN(txt) - 7);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        basedir = arg;
+        if (UPPER$(basedir) === "D" || UPPER$(basedir) === "DN" || UPPER$(basedir) === "DOWN") {
+          basedir = GEN$(DIR_DN, 10);
+        } else if (UPPER$(basedir) === "U" || UPPER$(basedir) === "UP") {
+          basedir = GEN$(DIR_UP, 10);
+        }
+        ({arg, txt} = getnextargument(txt));
+        block = arg;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "MAN" || UPPER$(arg) === "M") {
+          type = SIG_TYPE_MAN;
+        } else {
+          type = SIG_TYPE_AUTO;
+        }
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        sprite = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        berthx = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        berthy = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          berthalign = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          berthalign = TEXT_ALIGN_RIGHT;
+        } else {
+          berthalign = TEXT_ALIGN_CENTER;
+        }
+        createsignal(name, VAL(basedir), block, type, x, y, sprite, berthx, berthy, berthalign);
+      } else if (UPPER$(LEFT$(txt, 7)) === "BUFFER ") {
+        // dir, block, berthx berthy berthalign
+        txt = RIGHT$(txt, LEN(txt) - 7);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        basedir = arg;
+        if (UPPER$(basedir) === "D" || UPPER$(basedir) === "DN" || UPPER$(basedir) === "DOWN") {
+          basedir = GEN$(DIR_DN, 10);
+        } else if (UPPER$(basedir) === "U" || UPPER$(basedir) === "UP") {
+          basedir = GEN$(DIR_UP, 10);
+        }
+        ({arg, txt} = getnextargument(txt));
+        block = arg;
+        ({arg, txt} = getnextargument(txt));
+        berthx = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        berthy = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          berthalign = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          berthalign = TEXT_ALIGN_RIGHT;
+        } else {
+          berthalign = TEXT_ALIGN_CENTER;
+        }
+        createsignal(name, VAL(basedir), block, SIG_TYPE_BUFFER, -1, -1, 0, berthx, berthy, berthalign);
+      } else if (UPPER$(LEFT$(txt, 7)) === "PORTAL ") {
+        // dir, block, berthx berthy berthalign
+        txt = RIGHT$(txt, LEN(txt) - 7);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        basedir = arg;
+        if (UPPER$(basedir) === "D" || UPPER$(basedir) === "DN" || UPPER$(basedir) === "DOWN") {
+          basedir = GEN$(DIR_DN, 10);
+        } else if (UPPER$(basedir) === "U" || UPPER$(basedir) === "UP") {
+          basedir = GEN$(DIR_UP, 10);
+        }
+        ({arg, txt} = getnextargument(txt));
+        block = arg;
+        ({arg, txt} = getnextargument(txt));
+        berthx = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        berthy = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          berthalign = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          berthalign = TEXT_ALIGN_RIGHT;
+        } else {
+          berthalign = TEXT_ALIGN_CENTER;
+        }
+        createsignal(name, VAL(basedir), block, SIG_TYPE_PORTAL, -1, -1, 0, berthx, berthy, berthalign);
+      } else if (UPPER$(LEFT$(txt, 12)) === "UNPROTECTED ") {
+        // dir, block, berthx berthy berthalign
+        txt = RIGHT$(txt, LEN(txt) - 12);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        basedir = arg;
+        if (UPPER$(basedir) === "D" || UPPER$(basedir) === "DN" || UPPER$(basedir) === "DOWN") {
+          basedir = GEN$(DIR_DN, 10);
+        } else if (UPPER$(basedir) === "U" || UPPER$(basedir) === "UP") {
+          basedir = GEN$(DIR_UP, 10);
+        }
+        ({arg, txt} = getnextargument(txt));
+        block = arg;
+        ({arg, txt} = getnextargument(txt));
+        berthx = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        berthy = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          berthalign = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          berthalign = TEXT_ALIGN_RIGHT;
+        } else {
+          berthalign = TEXT_ALIGN_CENTER;
+        }
+        createsignal(name, VAL(basedir), block, SIG_TYPE_UNPROTECTED, -1, -1, 0, berthx, berthy, berthalign);
+      } else if (UPPER$(LEFT$(txt, 7)) === "SYMBOL ") {
+        // Symbol
+        txt = RIGHT$(txt, LEN(txt) - 7);
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        sprite = VAL(arg);
+        drawsymbol(x, y, sprite);
+      } else if (LEFT$(txt, 1) === ";") {
+        // Hidden comment
+      } else if (LEFT$(txt, 5) === "TEXT ") {
+        txt = RIGHT$(txt, LEN(txt) - 5);
+        ({arg, txt} = getnextargument(txt));
+        name = arg;
+        ({arg, txt} = getnextargument(txt));
+        x = VAL(arg) + offsetX;
+        ({arg, txt} = getnextargument(txt));
+        y = VAL(arg) + offsetY;
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "L" || UPPER$(arg) === "LEFT") {
+          berthalign = TEXT_ALIGN_LEFT;
+        } else if (UPPER$(arg) === "R" || UPPER$(arg) === "RIGHT") {
+          berthalign = TEXT_ALIGN_RIGHT;
+        } else {
+          berthalign = TEXT_ALIGN_CENTER;
+        }
+        ({arg, txt} = getnextargument(txt));
+        if (UPPER$(arg) === "I" || UPPER$(arg) === "INV" || UPPER$(arg) === "INVERTED") {
+          style = TEXT_STYLE_INVERTED;
+        } else {
+          style = TEXT_STYLE_NORMAL;
+        }
+        drawtext4x8(name, x, y, berthalign, style);
+      } else if (LEFT$(txt, 1) === "#") {
+        PRINT(CHR$(7));
+      } else if (LEFT$(txt, 7) === "OFFSET ") {
+        txt = RIGHT$(txt, LEN(txt) - 7);
+        ({arg, txt} = getnextargument(txt));
+        offsetX = VAL(arg);
+        ({arg, txt} = getnextargument(txt));
+        offsetY = VAL(arg);
+      } else {
+        // unknown - source ignores (PRINT commented out)
+      }
+
+      line += 1;
+    } while (true);
+    oplOnerr = null;                 // ONERR OFF
+    if (ret !== -36) {
+      // error
+      PRINT("ERROR " + GEN$(ret, 10));
+    }
+    ret = IOCLOSE(fileHandle);
+    return;
+  } catch (e) {
+    if (!onerrCatch(e)) throw e;
+  }
+
+  // parseerr::
+  PRINT(CHR$(7));
+  PRINT("Parse error!");
+  PRINT("line$=" + linetxt);
+  await GET();
+  STOP();
+}
+
+async function initialisepanel() {
+  let fileHandle, ret;
+  let txt = "";
+
+  printmessage("~Initializing panel...");
+  // Open init.ttb
+  ret = IOOPEN(v => { fileHandle = v; }, ttDir + "\\init.ttb", 0x0000 | 0x0020 | 0x0400);
+  if (ret < 0) {
+    PRINT("Can't open init.ttb!");
+    return;
+  }
+  // Perform the commands in init.ttb
+  while (true) {
+    // Read the next line
+    ret = IOREAD(fileHandle, v => { txt = v; }, 255);
+    if (ret < 0) {
+      break;
+    }
+    // Perform the command
+    await processmessage(txt);
+  }
+  // Source leaks fileHandle here (latent bug, kept)
+}
+
+// ===== js/trdlsim.js =====
+/* ============================================================================
+ * TRDLsim webport - js/trdlsim.js
+ *
+ * Translation of TRDLsim.opp (#DEFINE constants, GLOBAL declarations, PROC
+ * TRDLsim, oppositedir, linkallobjects). Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Source: TRDLsim.opp (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * All #DEFINEs become const, all GLOBALs become let (zero-init like OPL
+ * ALLOC/GLOBAL). console@ -> oplconsole, telephone@ instance -> telephone
+ * (see console.js/telephone.js headers). viewpresets%(20) -> Array(21)
+ * (1-based slots, VIEW writes num*2+1/num*2+2). ev&(16) -> evNewWords()
+ * (1-based words, events.js). TRUE=-1/FALSE=0 (parser stores 1 for
+ * dirchange%/pair_asym% - the `%=TRUE` link checks never fire; latent bug
+ * kept). SETBACKLIGHTBEHAVIOR/SETAUTOSWITCHOFFBEHAVIOR are EPOC no-ops
+ * here (defined below, called like the source). createfailuredevice /
+ * createtrainmanager / initialisepanel / demo1 are NOT called yet (their
+ * modules are unported - Phase 2b stops after the panel look); comments
+ * mark the spots. linkallobjects is async (errors -> await GET).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+// --- #DEFINE constants (TRDLsim.opp:1-121) ---
+const TRUE = -1;
+const FALSE = 0;
+
+const TYPE_NONE = 0;
+const TYPE_CIRCUIT = 1;
+const TYPE_JUNCTION = 2;
+const TYPE_SIGNAL = 3;
+
+const STATE_FREE = 0;
+const STATE_RESERVED = 1;
+const STATE_BLOCKED = 2;
+
+const DIR_UP = 1;
+const DIR_DN = 2;
+const DIR_NONE = 0;
+const DIR_BOTH = -1;
+
+const JN_DIR_BASE = 1;
+const JN_DIR_NOR = 2;
+const JN_DIR_ALT = 3;
+
+const SIG_TYPE_MAN = 0;
+const SIG_TYPE_AUTO = 1;
+const SIG_TYPE_BUFFER = 2;
+const SIG_TYPE_PORTAL = 3;
+const SIG_TYPE_UNPROTECTED = 4;
+
+const SIG_MODE_NOR = 0;
+const SIG_MODE_AUTO = 1;
+const SIG_MODE_SHUNT = 2;
+
+const SIG_STATE_OFF = 0;
+const SIG_STATE_ACTIVE = 1;
+const SIG_STATE_CANCEL = 2;
+
+const ACTY_PASS = 0;
+const ACTY_STOP = 1;
+const ACTY_REVERSE = 2;
+const ACTY_REVERSE_WAIT = 3;
+const ACTY_ARRIVE = 4;
+const ACTY_DEPART = 5;
+const ACTY_SPLIT = 6;
+const ACTY_SPLIT_WAIT = 7;
+const ACTY_CHANGE = 8;
+const ACTY_LEAVE = 9;
+const ACTY_JOIN = 10;
+const ACTY_JOIN_WAIT = 11;
+const ACTY_JOIN_PASSIVE = 12;    // Om twijfel te voorkomen wie wie koppelt...
+const ACTY_WAIT_FOR_INSTRUCTIONS = 13;
+const ACTY_SETROUTE = 14;
+
+const TIME_MIN_WAIT = 30;        // Seconds
+const TIME_DEPART = 30;         // Seconds
+const TIME_NONE = -1;
+const TIME_REVERSE = 120;       // Seconds
+const TIME_SPLIT = 120;         // Seconds
+const TIME_JOIN = 120;          // Seconds
+const TIME_CHANGE = 30;         // Seconds
+const TIME_TTB_REMAIN = 180;    // Seconds
+const TIME_SIG_CANCEL = 120;    // Seconds
+const TIME_SIG_CANCEL_SHUNT = 30; // Seconds
+
+const SIG_ASPECT_UNDEFINED = -1;
+const SIG_ASPECT_RED = 0;
+const SIG_ASPECT_YELLOW = 1;
+const SIG_ASPECT_GREEN = 2;
+const SIG_ASPECT_SHUNT = 3;
+
+const SPEED_CAUTION = 40;
+
+const NUM_TRAINS_PRELOAD = 5;
+
+const MODE_STRING = "NCRA";
+
+const CANLOCK_YES = 2;
+const CANLOCK_SHUNT = 1;
+const CANLOCK_NO = 0;
+
+const BMP_ELEMENT_PATH = "D:\\programmas\\TRDLsim\\res\\element.mbm";
+const BMP_JUNCTION_PATH = "D:\\programmas\\TRDLsim\\res\\junction.mbm";
+const BMP_TEXT4x8_PATH = "D:\\programmas\\TRDLsim\\res\\text4x8.mbm";
+const BMP_SYMBOL_PATH = "D:\\programmas\\TRDLsim\\res\\symbol.mbm";
+const BMP_SIGNAL_PATH = "D:\\programmas\\TRDLsim\\res\\signal.mbm";
+const TILE_WIDTH = 4;
+const TILE_HEIGHT = 8;
+
+const SCREEN_WIDTH = 160;        // Chars
+const SCREEN_HEIGHT = 30;        // Chars
+
+const DELAY_DISP_THRESHOLD = 3;
+const EARLY_DISP_THRESHOLD = 2;
+
+const CONSOLE_WIDTH = 40;        // chars
+const CONSOLE_HEIGHT = 6;        // chars
+
+const TTB_HEIGHT = 20;
+const TTB_COLUMNWIDTH = 40;
+
+const CONSOLE_KEYS = "1234567890QWERTYUIOPASDFGHJKLZXCVBNM ._#";
+
+const TEXT_ALIGN_LEFT = 1;
+const TEXT_ALIGN_CENTER = 2;
+const TEXT_ALIGN_RIGHT = 3;
+
+const TEXT_STYLE_NORMAL = 0;
+const TEXT_STYLE_INVERTED = 1;
+
+const ERR_OK = 0;
+const ERR_UNKNOWN = -1;
+const ERR_UNKNOWNCIRCUIT = -2;
+const ERR_UNKNOWNJUNCTION = -3;
+const ERR_UNKNOWNSIGNAL = -4;
+const ERR_ALREADYAUTO = -5;
+const ERR_INVALID = -6;
+const SIMERR_NOTAVAILABLE = 1;
+const SIMERR_JUNCTIONDIRLOCKED = 2;
+const SIMERR_CIRCUITLOCKED = 3;
+const SIMERR_ALREADYACTIVE = 4;
+
+// --- GLOBALs (TRDLsim.opp:139-174), zero-init like OPL ---
+let f_lasttime = 0, f_cycles = 0, delta = 0;
+let sigsperframe = 0;
+let circuitlist = null, junctionlist = null, activejnlist = null;
+let trainlist = null, cur_train = 0;
+let signallist = null, cur_sig = 0, alarm_nr = 0;
+let berthlist = null;
+let ttblist = null;
+let dirlocklist = null;
+let stocklist = null;
+let bmp_element = 0, bmp_junction = 0, bmp_text4x8 = 0;
+let bmp_symbol = 0, bmp_signal = 0;
+let viewx = 0, viewy = 0;
+let viewpresets = new Array(21).fill(0);   // viewpresets%(20), 1-based
+let panel_window = 0;
+let console_window = 0, oplconsole = null;
+let console_message_window = 0;
+let clock_window = 0, telephone_window = 0;
+let score_window = 0;
+let telephone = null;             // s_telephone instance (global telephone@)
+let fRoute = "", PanelDir = "";
+let time = 0, timerate = 0, flashtimer = 0;
+let dayofwk = 0;
+let evstatus = 0, ev = null;      // ev = evNewWords() in TRDLsim
+let pointerx = 0, pointery = 0;
+let failuredevice = null;
+let scoredevice = null;
+let ttDir = "";
+let trainmanager = null;
+
+// EPOC backlight/power-management behaviours: no-ops on the web (the
+// source calls these in TRDLsim and QUIT; nothing to drive here).
+function SETBACKLIGHTBEHAVIOR(v) {}
+function SETAUTOSWITCHOFFBEHAVIOR(v) {}
+
+function oppositedir(dir) {
+  if (dir === DIR_UP) {
+    return DIR_DN;
+  } else {
+    return DIR_UP;
+  }
+}
+
+async function linkallobjects() {
+  let c = null, c2 = null;
+  let jn = null, jn2 = null;
+  let s = null;
+  let dl = null;
+  let dir;
+  let i, num;
+  let j, num2;
+  let errors;
+
+  errors = 0;
+
+  // Link junctions to junctions and circuits
+  PRINT("Linking junctions...");
+  num = junctionlist.length;
+  i = 0;
+  while (i < num) {
+    jn = junctionlist[i];
+    // Base, nor, alt
+    j = 1;
+    while (j <= 3) {
+      if (jn.connect_name[j] !== "" && jn.connect[j] === null) {
+        // Connect to junction or circuit
+        jn2 = getjunctionbyname(jn.connect_name[j]);
+        if (jn2 !== null) {
+          // Connect to junction
+          jn.connect[j] = jn2;
+          if (j === JN_DIR_BASE) {
+            dir = oppositedir(jn.basedir);
+          } else {
+            dir = jn.basedir;
+          }
+          if (dir === jn2.basedir) {
+            dir = JN_DIR_BASE;
+          } else if (jn2.connect_name[JN_DIR_NOR] === jn.name) {
+            dir = JN_DIR_NOR;
+          } else {
+            dir = JN_DIR_ALT;
+          }
+          if (jn2.connect_name[dir] === jn.name) {
+            jn2.connect[dir] = jn;
+          } else {
+            PRINT("Connection conflict: " + jn.name + " <-> " + jn2.name);
+            errors += 1;
+          }
+          j += 1;
+          continue;
+        }
+        c2 = getcircuitbyname(jn.connect_name[j]);
+        if (c2 !== null) {
+          // Connect to circuit c2
+          jn.connect[j] = c2;
+          if (j === JN_DIR_BASE) {
+            dir = oppositedir(jn.basedir);
+          } else {
+            dir = jn.basedir;
+          }
+          if (c2.dirchange === TRUE) {
+            dir = oppositedir(dir);
+          }
+          if (c2.connect_name[dir] === jn.name) {
+            c2.connect[dir] = jn;
+          } else {
+            PRINT("Connection conflict: " + jn.name + " <-> " + c2.name);
+            errors += 1;
+          }
+          j += 1;
+          continue;
+        }
+        PRINT(jn.connect_name[j] + " not found!");
+        errors += 1;
+      }
+      j += 1;
+    }
+    // Connect pair
+    if (jn.pair_name !== "" && jn.pair === null) {
+      jn2 = getjunctionbyname(jn.pair_name);
+      if (jn2 !== null) {
+        jn.pair = jn2;
+        if (jn2.pair_name === jn.name) {
+          jn2.pair = jn;
+          if (jn.pair_asym === TRUE) {
+            jn2.dir = JN_DIR_ALT;
+            jn2.tgt_dir = JN_DIR_ALT;
+          }
+        } else {
+          PRINT("Pair conflict: " + jn.name + " <-> " + jn2.name);
+          errors += 1;
+        }
+      } else {
+        PRINT(jn.pair_name + " not found!");
+        errors += 1;
+      }
+    }
+    // Connect singleslip
+    if (jn.slip_name !== "" && jn.slip === null) {
+      jn2 = getjunctionbyname(jn.slip_name);
+      if (jn2 !== null) {
+        jn.slip = jn2;
+        jn2.slip_alt = jn;
+      } else {
+        PRINT(jn.slip_name + " not found!");
+        errors += 1;
+      }
+    }
+
+    drawjunction(jn, 0);
+    i += 1;
+  }
+
+
+  // Link circuits to circuits
+  PRINT("Linking circuits...");
+  num = circuitlist.length;
+  i = 0;
+  while (i < num) {
+    c = circuitlist[i];
+    j = 1;
+    while (j <= 2) {
+      if (c.connect_name[j] !== "" && c.connect[j] === null) {
+        c2 = getcircuitbyname(c.connect_name[j]);
+        if (c2 !== null) {
+          c.connect[j] = c2;
+          dir = oppositedir(j);
+          if (c2.dirchange === TRUE) {
+            dir = oppositedir(dir);
+          }
+          if (c2.connect_name[dir] === c.name) {
+            c2.connect[dir] = c;
+          } else {
+            PRINT("Connection conflict: " + c.name + " <-> " + c2.name);
+            errors += 1;
+          }
+        } else {
+          PRINT(c.connect_name[j] + " not found!");
+          errors += 1;
+        }
+      }
+      j += 1;
+    }
+    // Connect dirlock
+    if (c.dirlock_name !== "" && c.dirlock === null) {
+      dl = getdirlockbyname(c.dirlock_name);
+      if (dl === null) {
+        dl = createdirlock(c.dirlock_name);
+      }
+      c.dirlock = dl;
+      dl.locklist = addptrlist(dl.locklist, c);
+    }
+
+    circuitupdateelements(c);
+    i += 1;
+  }
+
+
+  // Linking signals
+  PRINT("Linking signals...");
+  num = signallist.length;
+  i = 0;
+  while (i < num) {
+    s = signallist[i];
+    dir = s.dir;
+    c = getcircuitbyname(s.link_name);
+    if (c !== null) {
+      if (c.signal[dir] === null) {
+        c.signal[dir] = s;
+        s.link = c;
+      } else {
+        PRINT("Signal conflict: " + s.name + " <-> " + c.name);
+        errors += 1;
+      }
+    } else {
+      PRINT(s.link_name + " not found!");
+      errors += 1;
+    }
+    i += 1;
+  }
+  i = 0;
+  while (i < num) {
+    s = signallist[i];
+    updatesignal(s);
+    i += 1;
+  }
+
+
+  BUSY(null);
+
+  if (errors > 0) {
+    PRINT("There were errors.");
+    PRINT("Press any key to continue...");
+    await GET();
+  }
+}
+
+async function TRDLsim() {
+  gUPDATE(false);
+
+  RANDOMIZE(SECOND());
+
+  sigsperframe = 1;
+  alarm_nr = 900001;
+
+  circuitlist = createlist();
+  junctionlist = createlist();
+  activejnlist = createlist();
+  signallist = createlist();
+  berthlist = createlist();
+  trainlist = createlist();
+  ttblist = createlist();
+  dirlocklist = createlist();
+  stocklist = createlist();
+  bmp_element = gLOADBIT(BMP_ELEMENT_PATH, 0);
+  bmp_junction = gLOADBIT(BMP_JUNCTION_PATH, 0);
+  bmp_text4x8 = gLOADBIT(BMP_TEXT4x8_PATH, 0);
+  bmp_symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
+  bmp_signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
+
+  // failuredevice@=createfailuredevice:  - failure.opp unported (Phase 2b)
+  scoredevice = createscore();
+
+  // trainmanager@=createtrainmanager:   - trainmgr2.opp unported (Phase 2b)
+
+  timerate = 2.0;
+  time = 16 * 3600.0 + 54 * 60.0;
+  dayofwk = 1; // 1 monday, 2 tuesday ... 7 sunday, 8 special
+
+  panel_window = gCREATE(0, 0, 640, 240, 1, 1);
+  await openpanel();
+  viewx = 0;
+  viewy = 0;
+
+  await initialiseconsole();
+
+  // initialisepanel:  - init.ttb -> setroute unported (Phase 2b);
+  //                   ported in parser.js, call it once routeserver lands.
+
+  SETBACKLIGHTBEHAVIOR(1);
+  SETAUTOSWITCHOFFBEHAVIOR(0);
+
+  // demo1:  - demo.opp unported (Phase 2b)
+}
+
+// ev array needs the 16 OPL slots (1-based) before any event use
+// (TRDLsim sets ev&() via GLOBAL zero-init; events use indices 1..9).
+ev = evNewWords();
+
 // ===== js/smoke.js =====
 /* ============================================================================
  * TRDLsim webport - js/smoke.js
@@ -2642,8 +6149,10 @@ function dlgRender(a) {
  *   { ..., fails: [ "name: got ... want ..." ], ok: bool }  or
  *   { error: "..." } if anything threw (the harness prints it and fails).
  *
- * Runs headless (node harness) and in the browser - pixel counts are only
- * asserted with lower bounds, never exact values.
+ * Runs headless (node harness) only - pixel counts are only asserted with
+ * lower bounds, never exact values. In a real browser (dlgHasDOM() true)
+ * the suite is skipped and the game itself is started instead, so opening
+ * index.html shows the panel picker rather than the Phase-1 test render.
  * ========================================================================== */
 globalThis.__spikeDone = (async () => {
   const res = {};
@@ -2670,6 +6179,21 @@ globalThis.__spikeDone = (async () => {
   });
 
   try {
+    // Browser entry: skip the harness suite, boot the game (real DOM
+    // dialogs). The node harness shims createElement so dlgHasDOM() is false.
+    if (dlgHasDOM()) {
+      await loadAssets();
+      try {
+        await TRDLsim();              // file + timetable dialogs, then parse
+      } catch (e) {
+        if (!(e instanceof OplStop)) throw e;   // Cancel -> STOP, leave as-is
+      }
+      flushGraphics();
+      res.mode = "browser";
+      res.ok = true;
+      return res;
+    }
+
     // ---------------------------------------------------------------- assets
     await loadAssets();
     res.assets = "ok";
@@ -3107,6 +6631,51 @@ globalThis.__spikeDone = (async () => {
     evOnKeydown(keyEv("W"));
     chk("post-dlg keydown queued", evQueue.length > eq1, true);
     while (evQueue.length) evQueue.shift();
+
+    // ------------------------------------------- Phase 2b: initial panel look
+    // Clean Phase-1 leftovers so the composite is the game's, not the smoke's.
+    gCLOSE(win);
+    gIPRINT("");                                  // hide the info box
+
+    const pSim = TRDLsim();                       // suspends at the file DIALOG
+    chk("phase2b dlg1", dlgActive !== null, true);
+    const fItem = dlgActive.def.items[0];
+    fItem.index = 3;                              // Tilburg (paths[2])
+    fItem.value = fItem.paths[2];
+    dlgPress(dlgActive.def.buttons[0]);           // OK -> 13 + writeback
+    for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
+    chk("phase2b dlg2", dlgActive !== null, true);
+    if (dlgActive) {
+      // timetable choice (1 item), day=Monday, start=11:30 - all defaults
+      dlgPress(dlgActive.def.buttons[0]);         // OK
+    }
+    await pSim;
+
+    chk("circuits", circuitlist.length, 372);
+    chk("junctions", junctionlist.length, 105);
+    chk("signals", signallist.length, 244);
+    chk("dirlocks", dirlocklist.length >= 23, true);
+    chk("circuit DI1", getcircuitbyname("DI1") !== null, true);
+    chk("junction 1A", getjunctionbyname("1A") !== null, true);
+    const sigUp = getsignalbyname("DI1_up");
+    chk("signal DI1_up", sigUp !== null, true);
+    chk("signal linked", sigUp !== null && sigUp.link !== null, true);
+    const pctx = contexts.get(panel_window);
+    chk("panel w", pctx.w, 419 * 4);              // SIZE 419,25
+    chk("panel h", pctx.h, 25 * 8);
+    chk("ttDir", ttDir.indexOf("DRGL 2011") >= 0, true);
+    chk("time", time, Math.round(11.5 * 3600));
+    chk("dayofwk", dayofwk, 1);
+    chk("viewx", viewx, 0);
+    chk("viewpresets 3", viewpresets[3], 47);     // VIEW 1,11,1 + OFFSET 36,10
+    chk("viewpresets 4", viewpresets[4], 11);
+    chk("busy off", busywin, null);
+    chk("console init", oplconsole !== null, true);
+    chk("console curmsg", oplconsole.curmsg, "");
+    chk("scoredevice", scoredevice !== null, true);
+    let elSum = 0;
+    for (const circ of circuitlist) elSum += circ.elementlist.length;
+    ge("elementlist sum", elSum, 1600);           // 1635 E lines in Tilburg.pnl
 
     // ------------------------------------------------------- screen composite
     flushGraphics();

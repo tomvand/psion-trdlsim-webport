@@ -13,8 +13,10 @@
  *   { ..., fails: [ "name: got ... want ..." ], ok: bool }  or
  *   { error: "..." } if anything threw (the harness prints it and fails).
  *
- * Runs headless (node harness) and in the browser - pixel counts are only
- * asserted with lower bounds, never exact values.
+ * Runs headless (node harness) only - pixel counts are only asserted with
+ * lower bounds, never exact values. In a real browser (dlgHasDOM() true)
+ * the suite is skipped and the game itself is started instead, so opening
+ * index.html shows the panel picker rather than the Phase-1 test render.
  * ========================================================================== */
 globalThis.__spikeDone = (async () => {
   const res = {};
@@ -41,6 +43,21 @@ globalThis.__spikeDone = (async () => {
   });
 
   try {
+    // Browser entry: skip the harness suite, boot the game (real DOM
+    // dialogs). The node harness shims createElement so dlgHasDOM() is false.
+    if (dlgHasDOM()) {
+      await loadAssets();
+      try {
+        await TRDLsim();              // file + timetable dialogs, then parse
+      } catch (e) {
+        if (!(e instanceof OplStop)) throw e;   // Cancel -> STOP, leave as-is
+      }
+      flushGraphics();
+      res.mode = "browser";
+      res.ok = true;
+      return res;
+    }
+
     // ---------------------------------------------------------------- assets
     await loadAssets();
     res.assets = "ok";
@@ -478,6 +495,51 @@ globalThis.__spikeDone = (async () => {
     evOnKeydown(keyEv("W"));
     chk("post-dlg keydown queued", evQueue.length > eq1, true);
     while (evQueue.length) evQueue.shift();
+
+    // ------------------------------------------- Phase 2b: initial panel look
+    // Clean Phase-1 leftovers so the composite is the game's, not the smoke's.
+    gCLOSE(win);
+    gIPRINT("");                                  // hide the info box
+
+    const pSim = TRDLsim();                       // suspends at the file DIALOG
+    chk("phase2b dlg1", dlgActive !== null, true);
+    const fItem = dlgActive.def.items[0];
+    fItem.index = 3;                              // Tilburg (paths[2])
+    fItem.value = fItem.paths[2];
+    dlgPress(dlgActive.def.buttons[0]);           // OK -> 13 + writeback
+    for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
+    chk("phase2b dlg2", dlgActive !== null, true);
+    if (dlgActive) {
+      // timetable choice (1 item), day=Monday, start=11:30 - all defaults
+      dlgPress(dlgActive.def.buttons[0]);         // OK
+    }
+    await pSim;
+
+    chk("circuits", circuitlist.length, 372);
+    chk("junctions", junctionlist.length, 105);
+    chk("signals", signallist.length, 244);
+    chk("dirlocks", dirlocklist.length >= 23, true);
+    chk("circuit DI1", getcircuitbyname("DI1") !== null, true);
+    chk("junction 1A", getjunctionbyname("1A") !== null, true);
+    const sigUp = getsignalbyname("DI1_up");
+    chk("signal DI1_up", sigUp !== null, true);
+    chk("signal linked", sigUp !== null && sigUp.link !== null, true);
+    const pctx = contexts.get(panel_window);
+    chk("panel w", pctx.w, 419 * 4);              // SIZE 419,25
+    chk("panel h", pctx.h, 25 * 8);
+    chk("ttDir", ttDir.indexOf("DRGL 2011") >= 0, true);
+    chk("time", time, Math.round(11.5 * 3600));
+    chk("dayofwk", dayofwk, 1);
+    chk("viewx", viewx, 0);
+    chk("viewpresets 3", viewpresets[3], 47);     // VIEW 1,11,1 + OFFSET 36,10
+    chk("viewpresets 4", viewpresets[4], 11);
+    chk("busy off", busywin, null);
+    chk("console init", oplconsole !== null, true);
+    chk("console curmsg", oplconsole.curmsg, "");
+    chk("scoredevice", scoredevice !== null, true);
+    let elSum = 0;
+    for (const circ of circuitlist) elSum += circ.elementlist.length;
+    ge("elementlist sum", elSum, 1600);           // 1635 E lines in Tilburg.pnl
 
     // ------------------------------------------------------- screen composite
     flushGraphics();

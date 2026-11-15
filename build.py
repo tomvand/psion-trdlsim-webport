@@ -114,6 +114,18 @@ MANIFEST = [
     "js/runtime/events.js",
     "js/runtime/fs.js",
     "js/runtime/dialogs.js",            # HTML/JS dialog layer (d* / DIALOG)
+    # Phase 2b game modules (one .js per OPL #INCLUDE; load order only
+    # matters for top-level executable code - function/class decls hoist).
+    "js/list.js",
+    "js/element.js",
+    "js/score.js",
+    "js/telephone.js",
+    "js/circuit.js",
+    "js/junction.js",
+    "js/signal.js",
+    "js/console.js",
+    "js/parser.js",
+    "js/trdlsim.js",                    # constants/globals + PROC TRDLsim
     "js/smoke.js",                      # Phase 1 smoke; replaced by game modules
 ]
 

@@ -1,0 +1,432 @@
+/* ============================================================================
+ * TRDLsim webport - js/trdlsim.js
+ *
+ * Translation of TRDLsim.opp (#DEFINE constants, GLOBAL declarations, PROC
+ * TRDLsim, oppositedir, linkallobjects). Written by AI via opencode
+ * (agent: opencode/mimo-v2.6-flash-free).
+ * Source: TRDLsim.opp (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * All #DEFINEs become const, all GLOBALs become let (zero-init like OPL
+ * ALLOC/GLOBAL). console@ -> oplconsole, telephone@ instance -> telephone
+ * (see console.js/telephone.js headers). viewpresets%(20) -> Array(21)
+ * (1-based slots, VIEW writes num*2+1/num*2+2). ev&(16) -> evNewWords()
+ * (1-based words, events.js). TRUE=-1/FALSE=0 (parser stores 1 for
+ * dirchange%/pair_asym% - the `%=TRUE` link checks never fire; latent bug
+ * kept). SETBACKLIGHTBEHAVIOR/SETAUTOSWITCHOFFBEHAVIOR are EPOC no-ops
+ * here (defined below, called like the source). createfailuredevice /
+ * createtrainmanager / initialisepanel / demo1 are NOT called yet (their
+ * modules are unported - Phase 2b stops after the panel look); comments
+ * mark the spots. linkallobjects is async (errors -> await GET).
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+// --- #DEFINE constants (TRDLsim.opp:1-121) ---
+const TRUE = -1;
+const FALSE = 0;
+
+const TYPE_NONE = 0;
+const TYPE_CIRCUIT = 1;
+const TYPE_JUNCTION = 2;
+const TYPE_SIGNAL = 3;
+
+const STATE_FREE = 0;
+const STATE_RESERVED = 1;
+const STATE_BLOCKED = 2;
+
+const DIR_UP = 1;
+const DIR_DN = 2;
+const DIR_NONE = 0;
+const DIR_BOTH = -1;
+
+const JN_DIR_BASE = 1;
+const JN_DIR_NOR = 2;
+const JN_DIR_ALT = 3;
+
+const SIG_TYPE_MAN = 0;
+const SIG_TYPE_AUTO = 1;
+const SIG_TYPE_BUFFER = 2;
+const SIG_TYPE_PORTAL = 3;
+const SIG_TYPE_UNPROTECTED = 4;
+
+const SIG_MODE_NOR = 0;
+const SIG_MODE_AUTO = 1;
+const SIG_MODE_SHUNT = 2;
+
+const SIG_STATE_OFF = 0;
+const SIG_STATE_ACTIVE = 1;
+const SIG_STATE_CANCEL = 2;
+
+const ACTY_PASS = 0;
+const ACTY_STOP = 1;
+const ACTY_REVERSE = 2;
+const ACTY_REVERSE_WAIT = 3;
+const ACTY_ARRIVE = 4;
+const ACTY_DEPART = 5;
+const ACTY_SPLIT = 6;
+const ACTY_SPLIT_WAIT = 7;
+const ACTY_CHANGE = 8;
+const ACTY_LEAVE = 9;
+const ACTY_JOIN = 10;
+const ACTY_JOIN_WAIT = 11;
+const ACTY_JOIN_PASSIVE = 12;    // Om twijfel te voorkomen wie wie koppelt...
+const ACTY_WAIT_FOR_INSTRUCTIONS = 13;
+const ACTY_SETROUTE = 14;
+
+const TIME_MIN_WAIT = 30;        // Seconds
+const TIME_DEPART = 30;         // Seconds
+const TIME_NONE = -1;
+const TIME_REVERSE = 120;       // Seconds
+const TIME_SPLIT = 120;         // Seconds
+const TIME_JOIN = 120;          // Seconds
+const TIME_CHANGE = 30;         // Seconds
+const TIME_TTB_REMAIN = 180;    // Seconds
+const TIME_SIG_CANCEL = 120;    // Seconds
+const TIME_SIG_CANCEL_SHUNT = 30; // Seconds
+
+const SIG_ASPECT_UNDEFINED = -1;
+const SIG_ASPECT_RED = 0;
+const SIG_ASPECT_YELLOW = 1;
+const SIG_ASPECT_GREEN = 2;
+const SIG_ASPECT_SHUNT = 3;
+
+const SPEED_CAUTION = 40;
+
+const NUM_TRAINS_PRELOAD = 5;
+
+const MODE_STRING = "NCRA";
+
+const CANLOCK_YES = 2;
+const CANLOCK_SHUNT = 1;
+const CANLOCK_NO = 0;
+
+const BMP_ELEMENT_PATH = "D:\\programmas\\TRDLsim\\res\\element.mbm";
+const BMP_JUNCTION_PATH = "D:\\programmas\\TRDLsim\\res\\junction.mbm";
+const BMP_TEXT4x8_PATH = "D:\\programmas\\TRDLsim\\res\\text4x8.mbm";
+const BMP_SYMBOL_PATH = "D:\\programmas\\TRDLsim\\res\\symbol.mbm";
+const BMP_SIGNAL_PATH = "D:\\programmas\\TRDLsim\\res\\signal.mbm";
+const TILE_WIDTH = 4;
+const TILE_HEIGHT = 8;
+
+const SCREEN_WIDTH = 160;        // Chars
+const SCREEN_HEIGHT = 30;        // Chars
+
+const DELAY_DISP_THRESHOLD = 3;
+const EARLY_DISP_THRESHOLD = 2;
+
+const CONSOLE_WIDTH = 40;        // chars
+const CONSOLE_HEIGHT = 6;        // chars
+
+const TTB_HEIGHT = 20;
+const TTB_COLUMNWIDTH = 40;
+
+const CONSOLE_KEYS = "1234567890QWERTYUIOPASDFGHJKLZXCVBNM ._#";
+
+const TEXT_ALIGN_LEFT = 1;
+const TEXT_ALIGN_CENTER = 2;
+const TEXT_ALIGN_RIGHT = 3;
+
+const TEXT_STYLE_NORMAL = 0;
+const TEXT_STYLE_INVERTED = 1;
+
+const ERR_OK = 0;
+const ERR_UNKNOWN = -1;
+const ERR_UNKNOWNCIRCUIT = -2;
+const ERR_UNKNOWNJUNCTION = -3;
+const ERR_UNKNOWNSIGNAL = -4;
+const ERR_ALREADYAUTO = -5;
+const ERR_INVALID = -6;
+const SIMERR_NOTAVAILABLE = 1;
+const SIMERR_JUNCTIONDIRLOCKED = 2;
+const SIMERR_CIRCUITLOCKED = 3;
+const SIMERR_ALREADYACTIVE = 4;
+
+// --- GLOBALs (TRDLsim.opp:139-174), zero-init like OPL ---
+let f_lasttime = 0, f_cycles = 0, delta = 0;
+let sigsperframe = 0;
+let circuitlist = null, junctionlist = null, activejnlist = null;
+let trainlist = null, cur_train = 0;
+let signallist = null, cur_sig = 0, alarm_nr = 0;
+let berthlist = null;
+let ttblist = null;
+let dirlocklist = null;
+let stocklist = null;
+let bmp_element = 0, bmp_junction = 0, bmp_text4x8 = 0;
+let bmp_symbol = 0, bmp_signal = 0;
+let viewx = 0, viewy = 0;
+let viewpresets = new Array(21).fill(0);   // viewpresets%(20), 1-based
+let panel_window = 0;
+let console_window = 0, oplconsole = null;
+let console_message_window = 0;
+let clock_window = 0, telephone_window = 0;
+let score_window = 0;
+let telephone = null;             // s_telephone instance (global telephone@)
+let fRoute = "", PanelDir = "";
+let time = 0, timerate = 0, flashtimer = 0;
+let dayofwk = 0;
+let evstatus = 0, ev = null;      // ev = evNewWords() in TRDLsim
+let pointerx = 0, pointery = 0;
+let failuredevice = null;
+let scoredevice = null;
+let ttDir = "";
+let trainmanager = null;
+
+// EPOC backlight/power-management behaviours: no-ops on the web (the
+// source calls these in TRDLsim and QUIT; nothing to drive here).
+function SETBACKLIGHTBEHAVIOR(v) {}
+function SETAUTOSWITCHOFFBEHAVIOR(v) {}
+
+function oppositedir(dir) {
+  if (dir === DIR_UP) {
+    return DIR_DN;
+  } else {
+    return DIR_UP;
+  }
+}
+
+async function linkallobjects() {
+  let c = null, c2 = null;
+  let jn = null, jn2 = null;
+  let s = null;
+  let dl = null;
+  let dir;
+  let i, num;
+  let j, num2;
+  let errors;
+
+  errors = 0;
+
+  // Link junctions to junctions and circuits
+  PRINT("Linking junctions...");
+  num = junctionlist.length;
+  i = 0;
+  while (i < num) {
+    jn = junctionlist[i];
+    // Base, nor, alt
+    j = 1;
+    while (j <= 3) {
+      if (jn.connect_name[j] !== "" && jn.connect[j] === null) {
+        // Connect to junction or circuit
+        jn2 = getjunctionbyname(jn.connect_name[j]);
+        if (jn2 !== null) {
+          // Connect to junction
+          jn.connect[j] = jn2;
+          if (j === JN_DIR_BASE) {
+            dir = oppositedir(jn.basedir);
+          } else {
+            dir = jn.basedir;
+          }
+          if (dir === jn2.basedir) {
+            dir = JN_DIR_BASE;
+          } else if (jn2.connect_name[JN_DIR_NOR] === jn.name) {
+            dir = JN_DIR_NOR;
+          } else {
+            dir = JN_DIR_ALT;
+          }
+          if (jn2.connect_name[dir] === jn.name) {
+            jn2.connect[dir] = jn;
+          } else {
+            PRINT("Connection conflict: " + jn.name + " <-> " + jn2.name);
+            errors += 1;
+          }
+          j += 1;
+          continue;
+        }
+        c2 = getcircuitbyname(jn.connect_name[j]);
+        if (c2 !== null) {
+          // Connect to circuit c2
+          jn.connect[j] = c2;
+          if (j === JN_DIR_BASE) {
+            dir = oppositedir(jn.basedir);
+          } else {
+            dir = jn.basedir;
+          }
+          if (c2.dirchange === TRUE) {
+            dir = oppositedir(dir);
+          }
+          if (c2.connect_name[dir] === jn.name) {
+            c2.connect[dir] = jn;
+          } else {
+            PRINT("Connection conflict: " + jn.name + " <-> " + c2.name);
+            errors += 1;
+          }
+          j += 1;
+          continue;
+        }
+        PRINT(jn.connect_name[j] + " not found!");
+        errors += 1;
+      }
+      j += 1;
+    }
+    // Connect pair
+    if (jn.pair_name !== "" && jn.pair === null) {
+      jn2 = getjunctionbyname(jn.pair_name);
+      if (jn2 !== null) {
+        jn.pair = jn2;
+        if (jn2.pair_name === jn.name) {
+          jn2.pair = jn;
+          if (jn.pair_asym === TRUE) {
+            jn2.dir = JN_DIR_ALT;
+            jn2.tgt_dir = JN_DIR_ALT;
+          }
+        } else {
+          PRINT("Pair conflict: " + jn.name + " <-> " + jn2.name);
+          errors += 1;
+        }
+      } else {
+        PRINT(jn.pair_name + " not found!");
+        errors += 1;
+      }
+    }
+    // Connect singleslip
+    if (jn.slip_name !== "" && jn.slip === null) {
+      jn2 = getjunctionbyname(jn.slip_name);
+      if (jn2 !== null) {
+        jn.slip = jn2;
+        jn2.slip_alt = jn;
+      } else {
+        PRINT(jn.slip_name + " not found!");
+        errors += 1;
+      }
+    }
+
+    drawjunction(jn, 0);
+    i += 1;
+  }
+
+
+  // Link circuits to circuits
+  PRINT("Linking circuits...");
+  num = circuitlist.length;
+  i = 0;
+  while (i < num) {
+    c = circuitlist[i];
+    j = 1;
+    while (j <= 2) {
+      if (c.connect_name[j] !== "" && c.connect[j] === null) {
+        c2 = getcircuitbyname(c.connect_name[j]);
+        if (c2 !== null) {
+          c.connect[j] = c2;
+          dir = oppositedir(j);
+          if (c2.dirchange === TRUE) {
+            dir = oppositedir(dir);
+          }
+          if (c2.connect_name[dir] === c.name) {
+            c2.connect[dir] = c;
+          } else {
+            PRINT("Connection conflict: " + c.name + " <-> " + c2.name);
+            errors += 1;
+          }
+        } else {
+          PRINT(c.connect_name[j] + " not found!");
+          errors += 1;
+        }
+      }
+      j += 1;
+    }
+    // Connect dirlock
+    if (c.dirlock_name !== "" && c.dirlock === null) {
+      dl = getdirlockbyname(c.dirlock_name);
+      if (dl === null) {
+        dl = createdirlock(c.dirlock_name);
+      }
+      c.dirlock = dl;
+      dl.locklist = addptrlist(dl.locklist, c);
+    }
+
+    circuitupdateelements(c);
+    i += 1;
+  }
+
+
+  // Linking signals
+  PRINT("Linking signals...");
+  num = signallist.length;
+  i = 0;
+  while (i < num) {
+    s = signallist[i];
+    dir = s.dir;
+    c = getcircuitbyname(s.link_name);
+    if (c !== null) {
+      if (c.signal[dir] === null) {
+        c.signal[dir] = s;
+        s.link = c;
+      } else {
+        PRINT("Signal conflict: " + s.name + " <-> " + c.name);
+        errors += 1;
+      }
+    } else {
+      PRINT(s.link_name + " not found!");
+      errors += 1;
+    }
+    i += 1;
+  }
+  i = 0;
+  while (i < num) {
+    s = signallist[i];
+    updatesignal(s);
+    i += 1;
+  }
+
+
+  BUSY(null);
+
+  if (errors > 0) {
+    PRINT("There were errors.");
+    PRINT("Press any key to continue...");
+    await GET();
+  }
+}
+
+async function TRDLsim() {
+  gUPDATE(false);
+
+  RANDOMIZE(SECOND());
+
+  sigsperframe = 1;
+  alarm_nr = 900001;
+
+  circuitlist = createlist();
+  junctionlist = createlist();
+  activejnlist = createlist();
+  signallist = createlist();
+  berthlist = createlist();
+  trainlist = createlist();
+  ttblist = createlist();
+  dirlocklist = createlist();
+  stocklist = createlist();
+  bmp_element = gLOADBIT(BMP_ELEMENT_PATH, 0);
+  bmp_junction = gLOADBIT(BMP_JUNCTION_PATH, 0);
+  bmp_text4x8 = gLOADBIT(BMP_TEXT4x8_PATH, 0);
+  bmp_symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
+  bmp_signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
+
+  // failuredevice@=createfailuredevice:  - failure.opp unported (Phase 2b)
+  scoredevice = createscore();
+
+  // trainmanager@=createtrainmanager:   - trainmgr2.opp unported (Phase 2b)
+
+  timerate = 2.0;
+  time = 16 * 3600.0 + 54 * 60.0;
+  dayofwk = 1; // 1 monday, 2 tuesday ... 7 sunday, 8 special
+
+  panel_window = gCREATE(0, 0, 640, 240, 1, 1);
+  await openpanel();
+  viewx = 0;
+  viewy = 0;
+
+  await initialiseconsole();
+
+  // initialisepanel:  - init.ttb -> setroute unported (Phase 2b);
+  //                   ported in parser.js, call it once routeserver lands.
+
+  SETBACKLIGHTBEHAVIOR(1);
+  SETAUTOSWITCHOFFBEHAVIOR(0);
+
+  // demo1:  - demo.opp unported (Phase 2b)
+}
+
+// ev array needs the 16 OPL slots (1-based) before any event use
+// (TRDLsim sets ev&() via GLOBAL zero-init; events use indices 1..9).
+ev = evNewWords();

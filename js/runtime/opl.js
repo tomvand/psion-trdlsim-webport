@@ -103,6 +103,13 @@ function ERR$(code) {
   return ERR_NAMES[code] !== undefined ? ERR_NAMES[code] : ("Unknown error " + code);
 }
 
+// ERRX$: extended error text (OpoLua fns.ErrxStr). The only game use is
+// PARSER.OPP's `PRINT ERRX$` in parseerr - the error name (or "" when the
+// code is unknown/none) is sufficient there; no richer detail is modelled.
+function ERRX$() {
+  return ERR_NAMES[oplErr] !== undefined ? ERR_NAMES[oplErr] : "";
+}
+
 // Translator helper: emitted inside every ONERR-protected try/catch.
 // Returns true when the error was consumed (and the label jump performed).
 function onerrCatch(e) {
