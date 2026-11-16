@@ -22,6 +22,10 @@
  *   - Event words are 1-BASED: ev&(1)=type/keycode, (2)=timestamp(µs),
  *     (3)=scancode / window id, (4)=key modifiers / pointer type,
  *     (5)=key repeat / pointer modifiers, (6)(7)=x / y, (8)(9)=screen x/y.
+ *     For pen events (6)(7) are window-relative AT DELIVERY: they are
+ *     recomputed from (8)(9) when the word leaves the queue, because the
+ *     window may have been scrolled (scrollpanel) since the DOM event and
+ *     the game's math compares both ends of a gesture in one frame.
  *     Key events: keypress = plain keycode (Ctrl-P = 16); keydown/keyup are
  *     0x406/0x407 (bit 0x400 set -> NOT keypress). Pointer: 0x408 pen with
  *     type 0=down 1=up 6=drag, preceded by 0x409 pendown. `(code AND &400)`
@@ -47,8 +51,20 @@
  *
  *   - Scancodes use the Series 5 (non-SIBO) table from oplfns.c; an
  *     unmapped keycode yields scan -1 and produces NO event at all (Qt).
- *     A PC keyboard has no Fn key: e.altKey is mapped to the fn modifier
- *     so Fn-<digit> (goto view, TRDLsim.opp:641) stays reachable.
+ *
+ *   - Pointer events are CAPTURED: the whole gesture goes to the window
+ *     that received the pen-down, with that window's LIVE origin (so the
+ *     window may move mid-gesture, e.g. scrollpanel during a drag) and
+ *     coordinates may fall outside its bounds until the pen-up. Both
+ *     OpoLua backends behave this way (Qt relies on its implicit press
+ *     grab; iOS UIKit delivers touchesMoved/Ended to the touchesBegan
+ *     view, CanvasView reports its own id), matching the EPOC window
+ *     server. A down outside every window starts no gesture.
+ *
+ *   - Web extensions (no Psion equivalent): a PC keyboard has no Fn key,
+ *     so e.altKey is mapped to the fn modifier and Fn-<digit> (goto view,
+ *     TRDLsim.opp:641) stays reachable as Alt-<digit>; wheel scrolling
+ *     lives in startuserinput (trdlsim.js).
  * ========================================================================== */
 
 // Event type ids (opldefs.h EventId) and pointer types.
@@ -83,6 +99,21 @@ function evCopyInto(dst, src) {
 }
 
 function evPush(words) {
+  // Coalesce consecutive pen-moves of one gesture: the game consumes a
+  // single event per userinput call (one frame), so a queue backlog would
+  // replay old drag positions for seconds after the pen stopped. OpoLua's
+  // backends deliver pointer moves the same way - Qt coalesces queued
+  // mouse moves, iOS hands over one coalesced touch sample per frame -
+  // only the newest position survives.
+  if (words[1] === KEvType.pen && words[4] === KPointerType.drag && evQueue.length) {
+    const tail = evQueue[evQueue.length - 1];
+    if (tail[1] === KEvType.pen && tail[4] === KPointerType.drag &&
+        tail[3] === words[3]) {
+      evQueue[evQueue.length - 1] = words;
+      evTryComplete();
+      return;
+    }
+  }
   evQueue.push(words);
   evTryComplete();
 }
@@ -125,6 +156,18 @@ function evTryComplete() {
     const w = evQueue.shift();
     evRequest = null;
     evCopyInto(r.ev, w);
+    // Pen coords are window-relative AT DELIVERY, recomputed from the
+    // stored screen coords: the window may have moved since the DOM event
+    // fired (scrollpanel/wheel draining earlier queued events), and the
+    // game's drag math (pointerx - ev(6), TRDLsim.opp:657) only adds up
+    // when both events of a gesture are relative to the same origin.
+    if (r.ev[1] === KEvType.pen) {
+      const ctx = contexts.get(r.ev[3]);
+      if (ctx) {
+        r.ev[6] = r.ev[8] - ctx.x;
+        r.ev[7] = r.ev[9] - ctx.y;
+      }
+    }
     r.sink(0);
   }
 }
@@ -401,21 +444,38 @@ function evHitWindow(x, y) {
   return null;
 }
 
+let evCapWin = null;   // window id holding the current pen gesture (null = none)
+
 function evEmitPen(e, pointerType) {
   const [x, y] = evScreenPos(e);
-  const hit = evHitWindow(x, y);
-  if (!hit) return;                            // no window under the pen -> no event
+  let id, wx, wy;
+  if (pointerType === KPointerType.down) {
+    const hit = evHitWindow(x, y);
+    if (!hit) { evCapWin = null; return; }    // no window under the pen -> no event
+    evCapWin = hit.id;
+    id = hit.id;
+    wx = hit.wx;
+    wy = hit.wy;
+  } else {
+    if (evCapWin === null) return;            // pen-up/drag without a captured down
+    const ctx = contexts.get(evCapWin);
+    if (!ctx) { evCapWin = null; return; }    // window closed mid-gesture
+    id = evCapWin;
+    wx = x - ctx.x;                           // captured window, live origin
+    wy = y - ctx.y;
+  }
   const ts = Math.round(evPerfNow() * 1000);
   if (pointerType === KPointerType.down) {
     const w = evNewWords();
-    w[1] = KEvType.pendown; w[2] = ts; w[3] = hit.id;
+    w[1] = KEvType.pendown; w[2] = ts; w[3] = id;
     evPush(w);
   }
   const p = evNewWords();
-  p[1] = KEvType.pen; p[2] = ts; p[3] = hit.id; p[4] = pointerType;
-  p[5] = evDOMPointerMods(e); p[6] = hit.wx; p[7] = hit.wy;
+  p[1] = KEvType.pen; p[2] = ts; p[3] = id; p[4] = pointerType;
+  p[5] = evDOMPointerMods(e); p[6] = wx; p[7] = wy;
   p[8] = x; p[9] = y;
   evPush(p);
+  if (pointerType === KPointerType.up) evCapWin = null;
 }
 
 // Wire the DOM up (browser only; headless harnesses have no listeners).
@@ -440,7 +500,15 @@ function evAttachInput() {
     e.preventDefault();
   }, false);
   canvas.addEventListener("pointermove", e => {
-    if (evPenDown && e.pointerId === evPenId) evEmitPen(e, KPointerType.drag);
+    if (e.pointerId !== evPenId) return;
+    // The event's button state is authoritative: if the pointerup was
+    // missed (capture lost, window unfocused mid-drag), heal instead of
+    // turning hover moves into drags.
+    if (!e.buttons) {
+      if (evPenDown) { evPenDown = false; evPenId = null; }
+      return;
+    }
+    if (evPenDown) evEmitPen(e, KPointerType.drag);
   }, false);
   const penUp = e => {
     if (evPenDown && e.pointerId === evPenId) {
@@ -450,5 +518,6 @@ function evAttachInput() {
   };
   canvas.addEventListener("pointerup", penUp, false);
   canvas.addEventListener("pointercancel", penUp, false);
+  canvas.addEventListener("lostpointercapture", penUp, false);
 }
 evAttachInput();

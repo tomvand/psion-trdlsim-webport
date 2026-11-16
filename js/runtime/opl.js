@@ -297,10 +297,17 @@ async function BEEP(pitch, durationMs) {
 }
 
 // ----------------------------------------------------------------------------
-// Device console output: no-op (the OPL console is not part of the port;
-// PRINT only ever carries diagnostics, never game state).
+// Device console output: the OPL console is not ported as a window, but
+// PRINT carries load/link diagnostics the player must be able to see -
+// surface them on the browser console (game state never goes through PRINT).
 // ----------------------------------------------------------------------------
-function PRINT() {}
+function PRINT() {
+  if (typeof console !== "undefined" && console.log) {
+    const parts = [];
+    for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+    console.log(parts.join(""));
+  }
+}
 
 // ----------------------------------------------------------------------------
 // `@()` dynamic procedure call: OPL_PROCS[name] is filled in by the

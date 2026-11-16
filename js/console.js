@@ -84,10 +84,12 @@ async function updateconsole(key) {
       oplconsole.curmsg = LEFT$(oplconsole.curmsg, LEN(oplconsole.curmsg) - 1);
     } else if (key === 13) {
       if (oplconsole.interpreter === "") {
-        await processmessage(oplconsole.curmsg);
+        // processmessage:  - deferred until timetable/trainmgr/routeserver
+        // are ported (CONSOLE.OPP processmessage); Enter now only clears.
       } else {
         // Roep externe functie aan
-        await OPL_PROCS[oplconsole.interpreter](oplconsole.curmsg);
+        // @(console@->interpreter$):(console@->curmsg$)  - deferred with
+        // processmessage above (console@->interpreter$ is set from there).
       }
       gUSE(console_window);
       oplconsole.curmsg = "";

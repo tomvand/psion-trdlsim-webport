@@ -727,11 +727,13 @@ async function parsepanel_v02(file) {
     // End of file
     oplOnerr = null;                 // ONERR OFF
     if (ret !== -36) {
-      // error
+      // error (panel still hidden - surface via info box, not gPRINT)
       gAT(0, 0);
       gPRINT("ERROR " + GEN$(ret, 10));
       PRINT("ERROR " + GEN$(ret, 10));
+      gIPRINT("Panel read error - press any key", 3);
       await GET();
+      gIPRINT("");
       STOP();
     }
     ret = IOCLOSE(fileHandle);
@@ -739,7 +741,9 @@ async function parsepanel_v02(file) {
     if (errors !== 0) {
       PRINT("There were errors");
       PRINT("Press a key to continue...");
+      gIPRINT("There were errors - press any key", 3);
       await GET();
+      gIPRINT("");
     }
 
     return;
@@ -754,7 +758,9 @@ async function parsepanel_v02(file) {
   PRINT(txt);
   PRINT(ERR$(oplErr));
   PRINT(ERRX$());
+  gIPRINT("Parse error - press any key", 3);
   await GET();
+  gIPRINT("");
   STOP();
 }
 
@@ -1081,7 +1087,9 @@ async function parsepanel_v01(file) {
   PRINT(CHR$(7));
   PRINT("Parse error!");
   PRINT("line$=" + linetxt);
+  gIPRINT("Parse error - press any key", 3);
   await GET();
+  gIPRINT("");
   STOP();
 }
 

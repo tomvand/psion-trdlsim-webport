@@ -120,12 +120,16 @@ MANIFEST = [
     "js/element.js",
     "js/score.js",
     "js/telephone.js",
+    "js/failure.js",                    # failure.opp: random circuit failures
     "js/circuit.js",
     "js/junction.js",
     "js/signal.js",
     "js/console.js",
     "js/parser.js",
     "js/trdlsim.js",                    # constants/globals + PROC TRDLsim
+    "js/view.js",                       # VIEW.OPP: scrollpanel/gotoview
+    "js/framerate.js",                  # framerate.opp: delta/time/flash clock
+    "js/demo.js",                       # DEMO.OPP: demo1 frame loop
     "js/smoke.js",                      # Phase 1 smoke; replaced by game modules
 ]
 
@@ -136,7 +140,7 @@ HTML = """<!DOCTYPE html>
 <title>TRDLsim</title>
 <style>
 html,body{margin:0;padding:0;background:#404040;}
-#screen{display:block;width:1280px;height:480px;image-rendering:pixelated;margin:24px auto;}
+#screen{display:block;width:min(1280px,100%%);height:auto;image-rendering:pixelated;margin:24px auto;}
 </style>
 </head>
 <body>

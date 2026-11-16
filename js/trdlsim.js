@@ -2,8 +2,8 @@
  * TRDLsim webport - js/trdlsim.js
  *
  * Translation of TRDLsim.opp (#DEFINE constants, GLOBAL declarations, PROC
- * TRDLsim, oppositedir, linkallobjects). Written by AI via opencode
- * (agent: opencode/mimo-v2.6-flash-free).
+ * TRDLsim, oppositedir, linkallobjects, userinput). Written by AI via
+ * opencode (agent: opencode/mimo-v2.6-flash-free).
  * Source: TRDLsim.opp (tomvand's OPL).
  * Reference for OPL semantics: OpoLua
  *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
@@ -375,7 +375,12 @@ async function linkallobjects() {
   if (errors > 0) {
     PRINT("There were errors.");
     PRINT("Press any key to continue...");
+    // Panel is still gVISIBLE(false) here (openpanel flips it after we
+    // return) and PRINT has no on-screen window yet - show the prompt
+    // in the info box so the GET() wait is not a blank screen.
+    gIPRINT("There were errors - press any key", 3);
     await GET();
+    gIPRINT("");
   }
 }
 
@@ -402,7 +407,7 @@ async function TRDLsim() {
   bmp_symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
   bmp_signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
 
-  // failuredevice@=createfailuredevice:  - failure.opp unported (Phase 2b)
+  failuredevice = createfailuredevice();        // failure.opp
   scoredevice = createscore();
 
   // trainmanager@=createtrainmanager:   - trainmgr2.opp unported (Phase 2b)
@@ -424,7 +429,119 @@ async function TRDLsim() {
   SETBACKLIGHTBEHAVIOR(1);
   SETAUTOSWITCHOFFBEHAVIOR(0);
 
-  // demo1:  - demo.opp unported (Phase 2b)
+  // demo1:  - DEMO.OPP is ported (js/demo.js) but started by
+  // startuserinput() after TRDLsim() returns: the harness awaits TRDLsim
+  // itself, while OPL falls straight into the never-returning demo1 loop.
+}
+
+// PROC clock (TRDLsim.opp:590-627): repaint the status window - timerate,
+// day name and the blinking HH:MM. Leaves panel_window current again.
+function clock() {
+  let sec, hr, min, txt;
+  sec = INT(time);
+  hr = INT(sec / 3600);
+  sec -= 3600 * hr;
+  min = INT(sec / 60);
+  sec -= 60 * min;
+
+  txt = FIX$(timerate, 1, 3) + "x ";
+
+  if (dayofwk < 8) {
+    txt += UPPER$(DAYNAME$(dayofwk)) + " ";
+  } else {
+    txt += "   ";
+  }
+
+  if (hr < 10) {
+    txt += "0" + GEN$(hr, 1);
+  } else {
+    txt += GEN$(hr, 2);
+  }
+  if (flashtimer > 1.0) {
+    txt += ":";
+  } else {
+    txt += " ";
+  }
+  if (min < 10) {
+    txt += "0" + GEN$(min, 1);
+  } else {
+    txt += "" + GEN$(min, 2);
+  }
+
+  gUSE(clock_window);
+  gAT(gWIDTH() - 80, gHEIGHT() - 3);
+  gFONT(4);
+  gPRINTB(txt, 78, 1, 1);
+  gUSE(panel_window);
+}
+
+// PROC userinput (TRDLsim.opp:629-668): consume at most one queued event
+// per call; demo1's frame loop (js/demo.js) re-invokes it. The
+// pause branch waits for the next Ctrl-P like `DO UNTIL GET=16`.
+async function userinput() {
+  await IOYIELD();
+  if (evstatus !== -46) {
+    // Gebruik input
+    if ((ev[1] & 0x400) === 0) {
+      // Keypress
+      if (ev[1] === 16) {
+        // CTRL-P: Pause
+        BUSY("Paused");
+        while ((await GET()) !== 16) {
+          // DO UNTIL GET=16
+        }
+        BUSY(null);
+      } else if (ev[4] === 32) {
+        // Fn-#; Goto view
+        if (ev[3] - 48 >= 0 && ev[3] - 48 <= 9) {
+          gotoview(ev[3] - 48);
+        }
+      } else {
+        await updateconsole(ev[1]);
+      }
+    } else if (ev[1] === 0x408 && ev[3] === panel_window) {
+      // Pointer
+      if (ev[4] === 0) {
+        // Pointer down
+        pointerx = ev[6];
+        pointery = ev[7];
+      } else if (ev[4] === 6) {
+        // Pointer drag
+        scrollpanel(pointerx - ev[6], pointery - ev[7]);
+      }
+    } else if (ev[1] === 0x408 && ev[3] === telephone_window && ev[4] === 0) {
+      // Pointer down in telephone window
+      // telephone:  - telephone.opp unported (global `telephone` is the
+      // struct instance, the PROC comes with its module).
+    }
+
+    await IOWAITSTAT();
+    GETEVENTA32(v => evstatus = v, ev);
+  }
+}
+
+// Browser-side input pump: starts demo1 (js/demo.js) - the web counterpart
+// of OPL falling into demo1 after PROC TRDLsim. demo1 arms GETEVENTA32
+// before its loop (a zero-init evstatus would otherwise look like "event
+// ready"). The wheel listener is a web extension (the Psion has no wheel):
+// deltaY down scrolls the view right, 32 px per notch (8 text columns);
+// scrollpanel clamps and the next IOYIELD paints it.
+async function startuserinput() {
+  const scr = (typeof document !== "undefined" && document.getElementById)
+    ? document.getElementById("screen") : null;
+  if (scr && typeof scr.addEventListener === "function") {
+    scr.addEventListener("wheel", e => {
+      e.preventDefault();
+      const d = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      if (d === 0) return;
+      scrollpanel((d > 0 ? 1 : -1) * 32, 0);
+    }, { passive: false });
+  }
+  try {
+    await demo1();
+  } catch (e) {
+    console.error("input pump stopped:", e);   // bad frame iteration or input
+  }
 }
 
 // ev array needs the 16 OPL slots (1-based) before any event use

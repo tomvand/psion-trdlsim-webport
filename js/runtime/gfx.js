@@ -568,6 +568,12 @@ function gPRINTB(text, width, align, top, bottom, margin) {
   if (align === 1) textX = c.pos.x + width - margin - m.w;        // right
   else if (align === 3) textX = c.pos.x + Math.floor(width / 2) - Math.floor(m.w / 2); // centre
   else textX = c.pos.x + margin;                                   // left
+  // DIVERGENCE from OpoLua (which draws at textX even when negative): right-
+  // aligned text wider than its window would slide off the left edge and
+  // lose its leading characters (the clock line is 84px in an 82px window:
+  // ".0x ..." instead of "2.0x ..."). Clamp to the window start so the tail
+  // clips instead of the head.
+  if (align === 1 && textX < 0) textX = 0;
   drawText(text, textX, c.pos.y - m.ascent);
 }
 
@@ -806,8 +812,10 @@ function drawInfoPrint(winId, text, corner) {
 }
 
 let infowin = null;
+let infoHideTimer = null;
 
 function gIPRINT(text, corner) {
+  if (infoHideTimer !== null) { clearTimeout(infoHideTimer); infoHideTimer = null; }
   if (text === "") { if (infowin) infowin.visible = false; return; }
   if (corner === undefined) corner = 3;   // KBusyBottomRight
   if (!infowin) {
@@ -817,12 +825,21 @@ function gIPRINT(text, corner) {
   }
   drawInfoPrint(infowin.id, text, corner);
   infowin.visible = true;
+  // Info prints vanish by themselves: OpoLua's backends auto-hide the
+  // window 2.0s after each gIPRINT (qt/oplruntime.cpp giprint timer,
+  // ios WindowServer.infoPrint Timer(2.0)) - EPOC behaves the same, so
+  // a "press any key" prompt also fades while its GET still waits.
+  infoHideTimer = setTimeout(() => {
+    infoHideTimer = null;
+    if (infowin) infowin.visible = false;
+  }, 2000);
 }
 
 // BUSY text[,corner[,delay]] / BUSY OFF (OPL special op, compiler BUSY):
 // shows the busy note in an info-print-style box; BUSY OFF closes it.
 // Port approximation: OpoLua draws an inverted blinking sprite over the box
-// (delay arg selects the animation); here the box is shown statically - the
+// (delay arg selects the animation); here the window - created like
+// OpoLua's (gCREATE, made visible, composited) - is shown statically: the
 // sprite-blink polish is deferred (visual approximation, bugfix pass).
 let busywin = null;
 
@@ -835,7 +852,7 @@ function BUSY(text, corner, delay) {
   if (text === undefined || text === null) return;
   if (corner === undefined) corner = 1;   // KBusyBottomLeft
   const prevCur = cur;
-  busywin = newContext(0, 0, 1, 1, false);
+  busywin = newContext(0, 0, 1, 1, true); // a window, like OpoLua's gCREATE
   busywin.visible = false;
   zorder.push(busywin);
   drawInfoPrint(busywin.id, text, corner);

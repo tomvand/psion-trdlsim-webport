@@ -5,7 +5,7 @@
 <title>TRDLsim</title>
 <style>
 html,body{margin:0;padding:0;background:#404040;}
-#screen{display:block;width:1280px;height:480px;image-rendering:pixelated;margin:24px auto;}
+#screen{display:block;width:min(1280px,100%);height:auto;image-rendering:pixelated;margin:24px auto;}
 </style>
 </head>
 <body>
@@ -342,10 +342,17 @@ async function BEEP(pitch, durationMs) {
 }
 
 // ----------------------------------------------------------------------------
-// Device console output: no-op (the OPL console is not part of the port;
-// PRINT only ever carries diagnostics, never game state).
+// Device console output: the OPL console is not ported as a window, but
+// PRINT carries load/link diagnostics the player must be able to see -
+// surface them on the browser console (game state never goes through PRINT).
 // ----------------------------------------------------------------------------
-function PRINT() {}
+function PRINT() {
+  if (typeof console !== "undefined" && console.log) {
+    const parts = [];
+    for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
+    console.log(parts.join(""));
+  }
+}
 
 // ----------------------------------------------------------------------------
 // `@()` dynamic procedure call: OPL_PROCS[name] is filled in by the
@@ -928,6 +935,12 @@ function gPRINTB(text, width, align, top, bottom, margin) {
   if (align === 1) textX = c.pos.x + width - margin - m.w;        // right
   else if (align === 3) textX = c.pos.x + Math.floor(width / 2) - Math.floor(m.w / 2); // centre
   else textX = c.pos.x + margin;                                   // left
+  // DIVERGENCE from OpoLua (which draws at textX even when negative): right-
+  // aligned text wider than its window would slide off the left edge and
+  // lose its leading characters (the clock line is 84px in an 82px window:
+  // ".0x ..." instead of "2.0x ..."). Clamp to the window start so the tail
+  // clips instead of the head.
+  if (align === 1 && textX < 0) textX = 0;
   drawText(text, textX, c.pos.y - m.ascent);
 }
 
@@ -1166,8 +1179,10 @@ function drawInfoPrint(winId, text, corner) {
 }
 
 let infowin = null;
+let infoHideTimer = null;
 
 function gIPRINT(text, corner) {
+  if (infoHideTimer !== null) { clearTimeout(infoHideTimer); infoHideTimer = null; }
   if (text === "") { if (infowin) infowin.visible = false; return; }
   if (corner === undefined) corner = 3;   // KBusyBottomRight
   if (!infowin) {
@@ -1177,12 +1192,21 @@ function gIPRINT(text, corner) {
   }
   drawInfoPrint(infowin.id, text, corner);
   infowin.visible = true;
+  // Info prints vanish by themselves: OpoLua's backends auto-hide the
+  // window 2.0s after each gIPRINT (qt/oplruntime.cpp giprint timer,
+  // ios WindowServer.infoPrint Timer(2.0)) - EPOC behaves the same, so
+  // a "press any key" prompt also fades while its GET still waits.
+  infoHideTimer = setTimeout(() => {
+    infoHideTimer = null;
+    if (infowin) infowin.visible = false;
+  }, 2000);
 }
 
 // BUSY text[,corner[,delay]] / BUSY OFF (OPL special op, compiler BUSY):
 // shows the busy note in an info-print-style box; BUSY OFF closes it.
 // Port approximation: OpoLua draws an inverted blinking sprite over the box
-// (delay arg selects the animation); here the box is shown statically - the
+// (delay arg selects the animation); here the window - created like
+// OpoLua's (gCREATE, made visible, composited) - is shown statically: the
 // sprite-blink polish is deferred (visual approximation, bugfix pass).
 let busywin = null;
 
@@ -1195,7 +1219,7 @@ function BUSY(text, corner, delay) {
   if (text === undefined || text === null) return;
   if (corner === undefined) corner = 1;   // KBusyBottomLeft
   const prevCur = cur;
-  busywin = newContext(0, 0, 1, 1, false);
+  busywin = newContext(0, 0, 1, 1, true); // a window, like OpoLua's gCREATE
   busywin.visible = false;
   zorder.push(busywin);
   drawInfoPrint(busywin.id, text, corner);
@@ -1257,6 +1281,10 @@ function flushGraphics() {
  *   - Event words are 1-BASED: ev&(1)=type/keycode, (2)=timestamp(µs),
  *     (3)=scancode / window id, (4)=key modifiers / pointer type,
  *     (5)=key repeat / pointer modifiers, (6)(7)=x / y, (8)(9)=screen x/y.
+ *     For pen events (6)(7) are window-relative AT DELIVERY: they are
+ *     recomputed from (8)(9) when the word leaves the queue, because the
+ *     window may have been scrolled (scrollpanel) since the DOM event and
+ *     the game's math compares both ends of a gesture in one frame.
  *     Key events: keypress = plain keycode (Ctrl-P = 16); keydown/keyup are
  *     0x406/0x407 (bit 0x400 set -> NOT keypress). Pointer: 0x408 pen with
  *     type 0=down 1=up 6=drag, preceded by 0x409 pendown. `(code AND &400)`
@@ -1282,8 +1310,20 @@ function flushGraphics() {
  *
  *   - Scancodes use the Series 5 (non-SIBO) table from oplfns.c; an
  *     unmapped keycode yields scan -1 and produces NO event at all (Qt).
- *     A PC keyboard has no Fn key: e.altKey is mapped to the fn modifier
- *     so Fn-<digit> (goto view, TRDLsim.opp:641) stays reachable.
+ *
+ *   - Pointer events are CAPTURED: the whole gesture goes to the window
+ *     that received the pen-down, with that window's LIVE origin (so the
+ *     window may move mid-gesture, e.g. scrollpanel during a drag) and
+ *     coordinates may fall outside its bounds until the pen-up. Both
+ *     OpoLua backends behave this way (Qt relies on its implicit press
+ *     grab; iOS UIKit delivers touchesMoved/Ended to the touchesBegan
+ *     view, CanvasView reports its own id), matching the EPOC window
+ *     server. A down outside every window starts no gesture.
+ *
+ *   - Web extensions (no Psion equivalent): a PC keyboard has no Fn key,
+ *     so e.altKey is mapped to the fn modifier and Fn-<digit> (goto view,
+ *     TRDLsim.opp:641) stays reachable as Alt-<digit>; wheel scrolling
+ *     lives in startuserinput (trdlsim.js).
  * ========================================================================== */
 
 // Event type ids (opldefs.h EventId) and pointer types.
@@ -1318,6 +1358,21 @@ function evCopyInto(dst, src) {
 }
 
 function evPush(words) {
+  // Coalesce consecutive pen-moves of one gesture: the game consumes a
+  // single event per userinput call (one frame), so a queue backlog would
+  // replay old drag positions for seconds after the pen stopped. OpoLua's
+  // backends deliver pointer moves the same way - Qt coalesces queued
+  // mouse moves, iOS hands over one coalesced touch sample per frame -
+  // only the newest position survives.
+  if (words[1] === KEvType.pen && words[4] === KPointerType.drag && evQueue.length) {
+    const tail = evQueue[evQueue.length - 1];
+    if (tail[1] === KEvType.pen && tail[4] === KPointerType.drag &&
+        tail[3] === words[3]) {
+      evQueue[evQueue.length - 1] = words;
+      evTryComplete();
+      return;
+    }
+  }
   evQueue.push(words);
   evTryComplete();
 }
@@ -1360,6 +1415,18 @@ function evTryComplete() {
     const w = evQueue.shift();
     evRequest = null;
     evCopyInto(r.ev, w);
+    // Pen coords are window-relative AT DELIVERY, recomputed from the
+    // stored screen coords: the window may have moved since the DOM event
+    // fired (scrollpanel/wheel draining earlier queued events), and the
+    // game's drag math (pointerx - ev(6), TRDLsim.opp:657) only adds up
+    // when both events of a gesture are relative to the same origin.
+    if (r.ev[1] === KEvType.pen) {
+      const ctx = contexts.get(r.ev[3]);
+      if (ctx) {
+        r.ev[6] = r.ev[8] - ctx.x;
+        r.ev[7] = r.ev[9] - ctx.y;
+      }
+    }
     r.sink(0);
   }
 }
@@ -1636,21 +1703,38 @@ function evHitWindow(x, y) {
   return null;
 }
 
+let evCapWin = null;   // window id holding the current pen gesture (null = none)
+
 function evEmitPen(e, pointerType) {
   const [x, y] = evScreenPos(e);
-  const hit = evHitWindow(x, y);
-  if (!hit) return;                            // no window under the pen -> no event
+  let id, wx, wy;
+  if (pointerType === KPointerType.down) {
+    const hit = evHitWindow(x, y);
+    if (!hit) { evCapWin = null; return; }    // no window under the pen -> no event
+    evCapWin = hit.id;
+    id = hit.id;
+    wx = hit.wx;
+    wy = hit.wy;
+  } else {
+    if (evCapWin === null) return;            // pen-up/drag without a captured down
+    const ctx = contexts.get(evCapWin);
+    if (!ctx) { evCapWin = null; return; }    // window closed mid-gesture
+    id = evCapWin;
+    wx = x - ctx.x;                           // captured window, live origin
+    wy = y - ctx.y;
+  }
   const ts = Math.round(evPerfNow() * 1000);
   if (pointerType === KPointerType.down) {
     const w = evNewWords();
-    w[1] = KEvType.pendown; w[2] = ts; w[3] = hit.id;
+    w[1] = KEvType.pendown; w[2] = ts; w[3] = id;
     evPush(w);
   }
   const p = evNewWords();
-  p[1] = KEvType.pen; p[2] = ts; p[3] = hit.id; p[4] = pointerType;
-  p[5] = evDOMPointerMods(e); p[6] = hit.wx; p[7] = hit.wy;
+  p[1] = KEvType.pen; p[2] = ts; p[3] = id; p[4] = pointerType;
+  p[5] = evDOMPointerMods(e); p[6] = wx; p[7] = wy;
   p[8] = x; p[9] = y;
   evPush(p);
+  if (pointerType === KPointerType.up) evCapWin = null;
 }
 
 // Wire the DOM up (browser only; headless harnesses have no listeners).
@@ -1675,7 +1759,15 @@ function evAttachInput() {
     e.preventDefault();
   }, false);
   canvas.addEventListener("pointermove", e => {
-    if (evPenDown && e.pointerId === evPenId) evEmitPen(e, KPointerType.drag);
+    if (e.pointerId !== evPenId) return;
+    // The event's button state is authoritative: if the pointerup was
+    // missed (capture lost, window unfocused mid-drag), heal instead of
+    // turning hover moves into drags.
+    if (!e.buttons) {
+      if (evPenDown) { evPenDown = false; evPenId = null; }
+      return;
+    }
+    if (evPenDown) evEmitPen(e, KPointerType.drag);
   }, false);
   const penUp = e => {
     if (evPenDown && e.pointerId === evPenId) {
@@ -1685,6 +1777,7 @@ function evAttachInput() {
   };
   canvas.addEventListener("pointerup", penUp, false);
   canvas.addEventListener("pointercancel", penUp, false);
+  canvas.addEventListener("lostpointercapture", penUp, false);
 }
 evAttachInput();
 
@@ -2837,6 +2930,90 @@ class s_telephone {
   constructor() {
     this.callerlist = [];      // ptrlijst met adres oproepende trein
     this.functionlist = [];    // strlijst met naam functie voor oproep
+  }
+}
+
+// ===== js/failure.js =====
+/* ============================================================================
+ * TRDLsim webport - js/failure.js
+ *
+ * Translation of failure.opp / failure.oph (random circuit failures).
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ * Sources: failure.opp, failure.oph (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - real->int
+ *   assignment truncates towards zero (ops.lua FloatToInt -> fns.lua
+ *   roundTowardsZero); lists are JS arrays, so PEEKW(list) is .length,
+ *   PEEKL/PEEKF at 2+size*i is [i] and POKEF is an element write.
+ * STRUCT failure -> class failure (ALLOC(SIZEOF) zero-fill -> constructor).
+ * Latent bug kept faithful on purpose (bugfix pass item, failure.opp:44):
+ *   i%=RND*(num%+num2%)-1 truncates to -1 when RND is small enough, which
+ *   reads before the list in OPL and yields undefined here.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+class failure {
+  constructor() {
+    this.chance_circ_fail = 0;
+    this.time_circ_fail = 0;
+    this.failedcirclist = null;
+    this.failedcirctimelist = null;
+  }
+}
+
+function createfailuredevice() {
+  const addr = new failure();
+  addr.chance_circ_fail = 0.0005; // Eens in ongv half uur
+  addr.time_circ_fail = 30;
+  addr.failedcirclist = createlist();
+  addr.failedcirctimelist = createlist();
+  return addr;
+}
+
+function updatefailure(f) {
+  let i, num, num2, failtime;
+  let c;
+  // Kijk of oude failures verdwijnen
+  num = f.failedcirclist.length;
+  i = 0;
+  while (i < num) {
+    failtime = f.failedcirctimelist[i];
+    failtime = failtime - delta;
+    if (failtime < 0) {
+      c = f.failedcirclist[i];
+      //			printmessage:(NUM$(c,10))
+      //			printmessage:(c->name$)
+      leavecircuit(c, null);
+      f.failedcirclist = removeptrfromlist(f.failedcirclist, i);
+      f.failedcirctimelist = removefloatfromlist(f.failedcirctimelist, i);
+      i -= 1;
+      num -= 1;
+      //			printmessage:("Removed failure")
+    } else {
+      f.failedcirctimelist[i] = failtime;
+    }
+    i += 1;
+  }
+
+
+  // Maak nieuwe failures
+  if (RND() < (f.chance_circ_fail) * delta) {
+    // Cicuit failure
+    num = circuitlist.length;
+    num2 = junctionlist.length;
+    i = Math.trunc(RND() * (num + num2) - 1);
+    if (i < num) {
+      c = circuitlist[i];
+      //			printmessage:("DEBUG: Circ fail "+c->name$)
+    } else {
+      i = i - num;
+      c = junctionlist[i];
+      //			printmessage:("DEBUG: JCirc fail "+...)
+    }
+    entercircuit(c, null);
+    f.failedcirclist = addptrlist(f.failedcirclist, c);
+    failtime = 60 * (RND() + 0.5) * f.time_circ_fail;
+    f.failedcirctimelist = addfloatlist(f.failedcirctimelist, failtime);
   }
 }
 
@@ -4247,10 +4424,12 @@ async function updateconsole(key) {
       oplconsole.curmsg = LEFT$(oplconsole.curmsg, LEN(oplconsole.curmsg) - 1);
     } else if (key === 13) {
       if (oplconsole.interpreter === "") {
-        await processmessage(oplconsole.curmsg);
+        // processmessage:  - deferred until timetable/trainmgr/routeserver
+        // are ported (CONSOLE.OPP processmessage); Enter now only clears.
       } else {
         // Roep externe functie aan
-        await OPL_PROCS[oplconsole.interpreter](oplconsole.curmsg);
+        // @(console@->interpreter$):(console@->curmsg$)  - deferred with
+        // processmessage above (console@->interpreter$ is set from there).
       }
       gUSE(console_window);
       oplconsole.curmsg = "";
@@ -5317,11 +5496,13 @@ async function parsepanel_v02(file) {
     // End of file
     oplOnerr = null;                 // ONERR OFF
     if (ret !== -36) {
-      // error
+      // error (panel still hidden - surface via info box, not gPRINT)
       gAT(0, 0);
       gPRINT("ERROR " + GEN$(ret, 10));
       PRINT("ERROR " + GEN$(ret, 10));
+      gIPRINT("Panel read error - press any key", 3);
       await GET();
+      gIPRINT("");
       STOP();
     }
     ret = IOCLOSE(fileHandle);
@@ -5329,7 +5510,9 @@ async function parsepanel_v02(file) {
     if (errors !== 0) {
       PRINT("There were errors");
       PRINT("Press a key to continue...");
+      gIPRINT("There were errors - press any key", 3);
       await GET();
+      gIPRINT("");
     }
 
     return;
@@ -5344,7 +5527,9 @@ async function parsepanel_v02(file) {
   PRINT(txt);
   PRINT(ERR$(oplErr));
   PRINT(ERRX$());
+  gIPRINT("Parse error - press any key", 3);
   await GET();
+  gIPRINT("");
   STOP();
 }
 
@@ -5671,7 +5856,9 @@ async function parsepanel_v01(file) {
   PRINT(CHR$(7));
   PRINT("Parse error!");
   PRINT("line$=" + linetxt);
+  gIPRINT("Parse error - press any key", 3);
   await GET();
+  gIPRINT("");
   STOP();
 }
 
@@ -5704,8 +5891,8 @@ async function initialisepanel() {
  * TRDLsim webport - js/trdlsim.js
  *
  * Translation of TRDLsim.opp (#DEFINE constants, GLOBAL declarations, PROC
- * TRDLsim, oppositedir, linkallobjects). Written by AI via opencode
- * (agent: opencode/mimo-v2.6-flash-free).
+ * TRDLsim, oppositedir, linkallobjects, userinput). Written by AI via
+ * opencode (agent: opencode/mimo-v2.6-flash-free).
  * Source: TRDLsim.opp (tomvand's OPL).
  * Reference for OPL semantics: OpoLua
  *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
@@ -6077,7 +6264,12 @@ async function linkallobjects() {
   if (errors > 0) {
     PRINT("There were errors.");
     PRINT("Press any key to continue...");
+    // Panel is still gVISIBLE(false) here (openpanel flips it after we
+    // return) and PRINT has no on-screen window yet - show the prompt
+    // in the info box so the GET() wait is not a blank screen.
+    gIPRINT("There were errors - press any key", 3);
     await GET();
+    gIPRINT("");
   }
 }
 
@@ -6104,7 +6296,7 @@ async function TRDLsim() {
   bmp_symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
   bmp_signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
 
-  // failuredevice@=createfailuredevice:  - failure.opp unported (Phase 2b)
+  failuredevice = createfailuredevice();        // failure.opp
   scoredevice = createscore();
 
   // trainmanager@=createtrainmanager:   - trainmgr2.opp unported (Phase 2b)
@@ -6126,12 +6318,299 @@ async function TRDLsim() {
   SETBACKLIGHTBEHAVIOR(1);
   SETAUTOSWITCHOFFBEHAVIOR(0);
 
-  // demo1:  - demo.opp unported (Phase 2b)
+  // demo1:  - DEMO.OPP is ported (js/demo.js) but started by
+  // startuserinput() after TRDLsim() returns: the harness awaits TRDLsim
+  // itself, while OPL falls straight into the never-returning demo1 loop.
+}
+
+// PROC clock (TRDLsim.opp:590-627): repaint the status window - timerate,
+// day name and the blinking HH:MM. Leaves panel_window current again.
+function clock() {
+  let sec, hr, min, txt;
+  sec = INT(time);
+  hr = INT(sec / 3600);
+  sec -= 3600 * hr;
+  min = INT(sec / 60);
+  sec -= 60 * min;
+
+  txt = FIX$(timerate, 1, 3) + "x ";
+
+  if (dayofwk < 8) {
+    txt += UPPER$(DAYNAME$(dayofwk)) + " ";
+  } else {
+    txt += "   ";
+  }
+
+  if (hr < 10) {
+    txt += "0" + GEN$(hr, 1);
+  } else {
+    txt += GEN$(hr, 2);
+  }
+  if (flashtimer > 1.0) {
+    txt += ":";
+  } else {
+    txt += " ";
+  }
+  if (min < 10) {
+    txt += "0" + GEN$(min, 1);
+  } else {
+    txt += "" + GEN$(min, 2);
+  }
+
+  gUSE(clock_window);
+  gAT(gWIDTH() - 80, gHEIGHT() - 3);
+  gFONT(4);
+  gPRINTB(txt, 78, 1, 1);
+  gUSE(panel_window);
+}
+
+// PROC userinput (TRDLsim.opp:629-668): consume at most one queued event
+// per call; demo1's frame loop (js/demo.js) re-invokes it. The
+// pause branch waits for the next Ctrl-P like `DO UNTIL GET=16`.
+async function userinput() {
+  await IOYIELD();
+  if (evstatus !== -46) {
+    // Gebruik input
+    if ((ev[1] & 0x400) === 0) {
+      // Keypress
+      if (ev[1] === 16) {
+        // CTRL-P: Pause
+        BUSY("Paused");
+        while ((await GET()) !== 16) {
+          // DO UNTIL GET=16
+        }
+        BUSY(null);
+      } else if (ev[4] === 32) {
+        // Fn-#; Goto view
+        if (ev[3] - 48 >= 0 && ev[3] - 48 <= 9) {
+          gotoview(ev[3] - 48);
+        }
+      } else {
+        await updateconsole(ev[1]);
+      }
+    } else if (ev[1] === 0x408 && ev[3] === panel_window) {
+      // Pointer
+      if (ev[4] === 0) {
+        // Pointer down
+        pointerx = ev[6];
+        pointery = ev[7];
+      } else if (ev[4] === 6) {
+        // Pointer drag
+        scrollpanel(pointerx - ev[6], pointery - ev[7]);
+      }
+    } else if (ev[1] === 0x408 && ev[3] === telephone_window && ev[4] === 0) {
+      // Pointer down in telephone window
+      // telephone:  - telephone.opp unported (global `telephone` is the
+      // struct instance, the PROC comes with its module).
+    }
+
+    await IOWAITSTAT();
+    GETEVENTA32(v => evstatus = v, ev);
+  }
+}
+
+// Browser-side input pump: starts demo1 (js/demo.js) - the web counterpart
+// of OPL falling into demo1 after PROC TRDLsim. demo1 arms GETEVENTA32
+// before its loop (a zero-init evstatus would otherwise look like "event
+// ready"). The wheel listener is a web extension (the Psion has no wheel):
+// deltaY down scrolls the view right, 32 px per notch (8 text columns);
+// scrollpanel clamps and the next IOYIELD paints it.
+async function startuserinput() {
+  const scr = (typeof document !== "undefined" && document.getElementById)
+    ? document.getElementById("screen") : null;
+  if (scr && typeof scr.addEventListener === "function") {
+    scr.addEventListener("wheel", e => {
+      e.preventDefault();
+      const d = e.deltaY !== 0 ? e.deltaY : e.deltaX;
+      if (d === 0) return;
+      scrollpanel((d > 0 ? 1 : -1) * 32, 0);
+    }, { passive: false });
+  }
+  try {
+    await demo1();
+  } catch (e) {
+    console.error("input pump stopped:", e);   // bad frame iteration or input
+  }
 }
 
 // ev array needs the 16 OPL slots (1-based) before any event use
 // (TRDLsim sets ev&() via GLOBAL zero-init; events use indices 1..9).
 ev = evNewWords();
+
+// ===== js/view.js =====
+/* ============================================================================
+ * TRDLsim webport - js/view.js
+ *
+ * Translation of VIEW.OPP (scrollpanel, gotoview). Written by AI via
+ * opencode (agent: opencode/mimo-v2.6-flash-free).
+ * Source: VIEW.OPP (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
+ * scrollpanel keeps the visible 640x(236-CONSOLE_HEIGHT*8) slice inside the
+ * panel: gSETWIN -viewx,-viewy on panel_window, the berth windows follow via
+ * gSETWIN gORIGINX-dx,gORIGINY-dy (their positions stay panel-relative,
+ * see signal.js where they are created as coord-view). Like the original,
+ * the loop leaves the last berth as the current window.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+function scrollpanel(x, y) {
+  let dx, dy;
+
+  gUSE(panel_window);
+
+  dx = x;
+  dy = y;
+
+  // Check dat view in beeld blijft
+  if (viewx + dx < 0) {
+    dx = -viewx;
+  }
+  if (viewy + dy < 0) {
+    dy = -viewy;
+  }
+  if (viewx + 640 + dx > gWIDTH()) {
+    dx = gWIDTH() - viewx - 640;
+  }
+  if (viewy + (236 - CONSOLE_HEIGHT * 8) + dy > gHEIGHT()) {
+    dy = gHEIGHT() - viewy - (236 - CONSOLE_HEIGHT * 8);
+  }
+
+  if (dx === 0 && dy === 0) {
+    return;
+  }
+
+  viewx += dx;
+  viewy += dy;
+
+  gSETWIN(-viewx, -viewy);
+
+  // Zorg dat de vensters van de berths meebewegen
+  const num = berthlist.length;
+  let i = 0;
+  while (i < num) {
+    gUSE(berthlist[i]);
+    gSETWIN(gORIGINX() - dx, gORIGINY() - dy);
+    i += 1;
+  }
+}
+
+function gotoview(viewnr) {
+  let dx, dy;
+
+  if (viewpresets[viewnr * 2 + 1] !== 0 || viewpresets[viewnr * 2 + 2] !== 0) {
+    gIPRINT("Goto view " + NUM$(viewnr, 5) +
+            " @(" + NUM$(viewpresets[viewnr * 2 + 1], 5) +
+            "," + NUM$(viewpresets[viewnr * 2 + 2], 5) + ")");
+    dx = (viewpresets[viewnr * 2 + 1] - SCREEN_WIDTH / 2) * TILE_WIDTH - viewx;
+    dy = (viewpresets[viewnr * 2 + 2] - SCREEN_HEIGHT / 2) * TILE_HEIGHT - viewy;
+    scrollpanel(dx, dy);
+  }
+}
+
+// ===== js/framerate.js =====
+/* ============================================================================
+ * TRDLsim webport - js/framerate.js
+ *
+ * Translation of framerate.opp (frame pacing + simulation clock). Written by
+ * AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ * Source: framerate.opp (tomvand's OPL).
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - SECOND()
+ *   follows the same wall-clock second (0..59) as OpoLua's time source.
+ * Called once per demo1 loop iteration (js/demo.js): f_cycles counts the
+ * iterations inside one wall-clock SECOND, delta = timerate/f_cycles keeps
+ * sim time at real speed (timerate = 2x), the day-of-week wrap implements
+ * the OPL 7->1 / 8->8 rules and flashtimer drives the shared 2s blink used
+ * by clock() and the signal drawing.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+function framerate() {
+  if (SECOND() !== f_lasttime) {
+    f_lasttime = SECOND();
+    if (f_cycles > 0) {
+      if (f_cycles < 10) {
+        //				gIPRINT "WARNING: Low framerate! "+GEN$(f_cycles%,10)+" FPS!"
+        f_cycles = 10;
+      }
+      // Stel aantal sigs per frame bij
+      if (f_cycles > 20) {
+        sigsperframe += 1;
+      } else if (f_cycles < 15 && sigsperframe > 1) {
+        sigsperframe -= 1;
+      }
+      //			 gIPRINT NUM$(f_cycles%,8)+", "+GEN$(sigsperframe%,5)
+      delta = timerate / f_cycles;
+      f_cycles = 0;
+    } else {
+      delta = 0.01;
+    }
+  } else {
+    f_cycles += 1;
+  }
+  time += delta;
+  if (time >= 86400) {
+    time = 0;
+    dayofwk += 1;
+    if (dayofwk === 9) {
+      dayofwk = 8;
+    } else if (dayofwk === 8) {
+      dayofwk = 1;
+    }
+  }
+  flashtimer += delta / timerate;
+  if (flashtimer > 2.0) {
+    flashtimer -= 2.0;
+  }
+}
+
+// ===== js/demo.js =====
+/* ============================================================================
+ * TRDLsim webport - js/demo.js
+ *
+ * Translation of DEMO.OPP (demo1: the game's frame loop). Written by AI via
+ * opencode (agent: opencode/mimo-v2.6-flash-free).
+ * Source: DEMO.OPP (tomvand's OPL); TRDLsim.opp:231 calls demo1 as the last
+ * statement of PROC TRDLsim.
+ * Reference for OPL semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - event/IO
+ * contracts (GETEVENTA32, IOYIELD) are the ones documented in
+ * js/runtime/events.js, translated from OpoLua's behaviour.
+ * The port keeps TRDLsim() returning (the harness awaits it) and starts the
+ * loop from startuserinput() instead - same body, different caller. Calls
+ * whose modules are not ported yet stay as comments, like the original's
+ * own commented-out lines.
+ * License: MIT (c) tomvand
+ * ========================================================================== */
+
+async function demo1() {
+  // LOCAL k%, <train*>t@, <circuit*>c@, <signal*>s@, <timetable*>ttb@ -
+  // declared but never used in DEMO.OPP either.
+  let k, t, c, s, ttb;
+
+  //	trainmgrinit:
+  // tmgrinit: - trainmgr2.opp not ported yet (train manager setup)
+
+  GETEVENTA32(v => evstatus = v, ev);
+  do {
+    framerate();
+    updatefailure(failuredevice);               // failure.opp
+    //		updateconsole:(0) // Doet niks?
+    await userinput();
+    gUSE(panel_window);
+    updatejunctions();
+    updatesignals();
+    // updatetimetables: - timetable.opp not ported yet
+    //		updatetrain:(t@(1))
+    //		updatetrain:(t@(2))
+    //		trainmgrupdate:
+    // tmgrupdate: - trainmgr2.opp not ported yet
+    // updatetrains: - TRAIN.OPP not ported yet
+    clock();
+  } while (true);   // UNTIL 0
+}
 
 // ===== js/smoke.js =====
 /* ============================================================================
@@ -6151,8 +6630,9 @@ ev = evNewWords();
  *
  * Runs headless (node harness) only - pixel counts are only asserted with
  * lower bounds, never exact values. In a real browser (dlgHasDOM() true)
- * the suite is skipped and the game itself is started instead, so opening
- * index.html shows the panel picker rather than the Phase-1 test render.
+ * the suite is skipped, the game itself is started and its frame pump
+ * (demo1 loop + wheel) is armed, so opening index.html shows the panel
+ * picker rather than the Phase-1 test render.
  * ========================================================================== */
 globalThis.__spikeDone = (async () => {
   const res = {};
@@ -6180,15 +6660,19 @@ globalThis.__spikeDone = (async () => {
 
   try {
     // Browser entry: skip the harness suite, boot the game (real DOM
-    // dialogs). The node harness shims createElement so dlgHasDOM() is false.
+    // dialogs) and start its input pump. The node harness shims
+    // createElement so dlgHasDOM() is false.
     if (dlgHasDOM()) {
       await loadAssets();
+      let booted = false;
       try {
         await TRDLsim();              // file + timetable dialogs, then parse
+        booted = true;
       } catch (e) {
         if (!(e instanceof OplStop)) throw e;   // Cancel -> STOP, leave as-is
       }
       flushGraphics();
+      if (booted) startuserinput();   // demo1 frame loop + wheel; fails loudly below
       res.mode = "browser";
       res.ok = true;
       return res;
@@ -6282,8 +6766,17 @@ globalThis.__spikeDone = (async () => {
     ge("sprite ink", nonWhite(winCtx.getImageData(200, 10, 8, 32)), 1);
     gIPRINT("Smoke info", 0);
     ge("iprint ink", nonWhite(contexts.get(infowin.id).c.getImageData(0, 0, infowin.w, infowin.h)), 500);
+    // OpoLua's backends auto-hide info prints 2.0s after the call
+    // (qt/oplruntime.cpp giprint timer, ios WindowServer.infoPrint).
+    await new Promise(r => setTimeout(r, 2100));
+    chk("iprint auto-hide", infowin.visible, false);
+    gIPRINT("");
     BUSY("Loading...", 1);
     ge("busy ink", nonWhite(contexts.get(busywin.id).c.getImageData(0, 0, busywin.w, busywin.h)), 500);
+    chk("busy is window", busywin.isWindow, true);   // composited like OpoLua's gCREATE
+    flushGraphics();
+    ge("busy on screen", nonWhite(document.getElementById("screen")
+      .getContext("2d").getImageData(5, SCREEN_H - 23 - 5, busywin.w, 23)), 500);
     BUSY(null);                                // BUSY OFF
     chk("busy closed", busywin, null);
     gVISIBLE(false);
@@ -6459,7 +6952,49 @@ globalThis.__spikeDone = (async () => {
     chk("pen screen y", evP[9], 40);
     evEmitPen(cli(500, 150), KPointerType.down);         // outside every window
     chk("outside = no event", evQueue.length, 0);
+    // capture: the whole gesture goes to the window that got the down
+    // (both OpoLua backends grab for it), with its live origin, even
+    // outside its bounds; pen-up ends the gesture.
+    evEmitPen(cli(60, 40), KPointerType.down);
+    let stC = 0;
+    const evC = evNewWords();
+    GETEVENTA32(v => stC = v, evC);                       // pendown word
+    chk("cap down win", evC[3], win);
+    GETEVENTA32(v => stC = v, evC);                       // pen down word
+    chk("cap pen-down win", evC[3], win);
+    evEmitPen(cli(500, 150), KPointerType.drag);          // outside win, captured
+    GETEVENTA32(v => stC = v, evC);
+    chk("cap drag win", evC[3], win);
+    chk("cap drag type", evC[4], KPointerType.drag);
+    chk("cap drag x", evC[6], 490);                       // 500 - origin 10, outside w
+    chk("cap drag y", evC[7], 130);                       // 150 - origin 20, outside h
+    evEmitPen(cli(500, 150), KPointerType.up);
+    GETEVENTA32(v => stC = v, evC);
+    chk("cap up win", evC[3], win);
+    chk("cap up type", evC[4], KPointerType.up);
+    evEmitPen(cli(100, 100), KPointerType.drag);          // gesture over -> nothing
+    chk("gesture over = no event", evQueue.length, 0);
     chk("no pending request", evRequest, null);
+
+    // Pen-moves coalesce like OpoLua's backends (one newest sample reaches
+    // the app): userinput drains a single event per frame, so without this
+    // a fast drag would replay old positions for seconds afterwards.
+    const mkDrag = (x, y) => {
+      const w = evNewWords();
+      w[1] = KEvType.pen; w[3] = win; w[4] = KPointerType.drag; w[6] = x; w[7] = y;
+      return w;
+    };
+    evPush(mkDrag(10, 10));
+    evPush(mkDrag(20, 20));
+    chk("moves coalesced", evQueue.length, 1);
+    chk("newest position kept", evQueue[0][6], 20);
+    const wPd = evNewWords();                    // a down breaks the run
+    wPd[1] = KEvType.pen; wPd[3] = win; wPd[4] = KPointerType.down;
+    evPush(mkDrag(40, 40));
+    evPush(wPd);
+    evPush(mkDrag(50, 50));
+    chk("down breaks coalescing", evQueue.length, 3);
+    while (evQueue.length) evQueue.shift();
 
     // 9) frame pump
     const tY = evPerfNow();
@@ -6676,6 +7211,243 @@ globalThis.__spikeDone = (async () => {
     let elSum = 0;
     for (const circ of circuitlist) elSum += circ.elementlist.length;
     ge("elementlist sum", elSum, 1600);           // 1635 E lines in Tilburg.pnl
+
+    // ------------------------------- Phase 2b+: scrolling + input (VIEW.OPP)
+    // scrollpanel works in panel pixels and clamps the visible 640x188
+    // slice; no berths exist at load, so one synthetic window covers the
+    // gORIGINX move loop. userinput consumes one event per call (demo1's
+    // frame loop re-invokes it; here each call is awaited explicitly).
+    chk("origin viewx", viewx, 0);
+    chk("origin viewy", viewy, 0);
+    const testBerth = gCREATE(10 - viewx, 20 - viewy, 8, 8, 1);
+    berthlist = addintlist(berthlist, testBerth);
+    scrollpanel(100, 5);
+    chk("scroll viewx", viewx, 100);
+    chk("scroll viewy", viewy, 5);
+    chk("panel moved", pctx.x, -100);
+    chk("berth followed", contexts.get(testBerth).x, -90);
+    scrollpanel(1e6, 1e6);                        // clamped at the panel edges
+    chk("clamp right", viewx + 640, pctx.w);
+    chk("clamp bottom", viewy + (236 - CONSOLE_HEIGHT * 8), pctx.h);
+    scrollpanel(-viewx, -viewy);
+    chk("scroll reset x", viewx, 0);
+    chk("scroll reset y", viewy, 0);
+    gCLOSE(testBerth);
+    berthlist = removeintfromlist(berthlist, 0);
+    gUSE(panel_window);
+
+    GETEVENTA32(v => evstatus = v, ev);           // demo1 arms before its loop
+    const mkPen = (type, x, y) => {
+      const w = evNewWords();
+      w[1] = KEvType.pen; w[3] = panel_window; w[4] = type;
+      w[6] = x; w[7] = y;                       // (8)(9): screen coords drive
+      w[8] = x; w[9] = y;                       // the delivery-time recompute
+      return w;
+    };
+    evPush(mkPen(KPointerType.down, 400, 40));
+    await userinput();
+    chk("pointerx", pointerx, 400);
+    chk("pointery", pointery, 40);
+    evPush(mkPen(KPointerType.drag, 350, 40));
+    await userinput();
+    chk("drag scrolled", viewx, 50);              // content follows the pen
+
+    // Pen coords are window-relative AT DELIVERY, not at push time:
+    // scrollpanel moved the panel in between (viewx 50), so the stale
+    // emit-time values must not survive into ev&().
+    const wLate = evNewWords();
+    wLate[1] = KEvType.pen; wLate[3] = panel_window; wLate[4] = KPointerType.drag;
+    wLate[6] = 999; wLate[7] = -1;                // stale emit-time values
+    wLate[8] = 420; wLate[9] = 40;                // screen coords
+    evPush(wLate);                                // delivered into the global ev
+    chk("delivery recompute x", ev[6], 420 + 50); // screen 420, panel at -50
+    chk("delivery recompute y", ev[7], 40);
+    GETEVENTA32(v => evstatus = v, ev);           // re-arm for the next event
+
+    const wFn1 = evNewWords();                    // Fn-1 -> gotoview 1
+    wFn1[1] = 49; wFn1[3] = 49; wFn1[4] = KModOpl.fn;
+    evPush(wFn1);
+    await userinput();
+    chk("gotoview back", viewx, 0);               // preset (47,11): left of centre
+    chk("gotoview prompt", infowin !== null && infowin.visible, true);
+    gIPRINT("");
+
+    const wA = evNewWords();                      // keypress -> console
+    wA[1] = 65; wA[3] = 65;
+    evPush(wA);
+    await userinput();
+    chk("console A", oplconsole.curmsg, "A");
+    const wEsc = evNewWords();
+    wEsc[1] = 27; wEsc[3] = 4;
+    evPush(wEsc);
+    await userinput();
+    chk("console cleared", oplconsole.curmsg, "");
+
+    const wQ = evNewWords();                    // 'Q' would QUIT via processmessage
+    wQ[1] = 81; wQ[3] = 81;
+    evPush(wQ);
+    await userinput();
+    chk("console Q", oplconsole.curmsg, "Q");
+    const wEnter = evNewWords();                // Enter: clear only (deferred)
+    wEnter[1] = 13; wEnter[3] = 13;
+    evPush(wEnter);
+    await userinput();
+    chk("enter clears console", oplconsole.curmsg, "");
+
+    const wCtrlP = evNewWords();                  // CTRL-P: BUSY + GET wait
+    wCtrlP[1] = 16; wCtrlP[3] = 80; wCtrlP[4] = KModOpl.control;
+    evPush(wCtrlP);
+    const pPause = userinput();
+    for (let t = 0; t < 10 && busywin === null; t++) {
+      await new Promise(r => setTimeout(r, 10));
+    }
+    chk("busy paused", busywin !== null, true);
+    evPush(wCtrlP);                               // second Ctrl-P unpauses
+    await pPause;
+    chk("busy off again", busywin, null);
+
+    // Complete the pending GETEVENTA32 arm so phase2c starts from a clean
+    // input slot (the stale arm would otherwise eat its first queued word).
+    const wRelease = evNewWords();
+    wRelease[1] = KEvType.keyup;
+    evPush(wRelease);
+    chk("input slot released", evQueue.length, 0);
+
+    // ------------------------------------- Phase 2c: DenHaagHS (INCLUDE)
+    // Original data references TBD_* stubs -> linkallobjects reports errors
+    // and awaits GET(); pre-queue a key so headless does not hang. Browser
+    // shows the gIPRINT prompt and waits for a real keypress.
+    const pSim2 = TRDLsim();
+    chk("phase2c dlg1", dlgActive !== null, true);
+    const fItem2 = dlgActive.def.items[0];
+    fItem2.index = 1;                              // DenHaagHS (paths[0])
+    fItem2.value = fItem2.paths[0];
+    dlgPress(dlgActive.def.buttons[0]);
+    for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
+    chk("phase2c dlg2", dlgActive !== null, true);
+    if (dlgActive) dlgPress(dlgActive.def.buttons[0]);   // timetable OK (Empty)
+    evOnKeydown(keyEv(" "));                       // satisfies link GET
+    await pSim2;
+
+    chk("denhaag circuits", circuitlist.length, 196);
+    chk("denhaag junctions", junctionlist.length, 90);
+    chk("denhaag signals", signallist.length, 122);
+    chk("denhaag panel w", contexts.get(panel_window).w, 160 * 4);
+    chk("denhaag panel h", contexts.get(panel_window).h, 30 * 8);
+    chk("denhaag busy", busywin, null);
+    chk("denhaag info off", infowin === null || infowin.visible === false, true);
+    chk("denhaag circuit GvND1", getcircuitbyname("GvND1") !== null, true);
+    chk("denhaag junction 251B", getjunctionbyname("251B") !== null, true);
+
+    // ------------------------------------ Phase 2d: frame loop (framerate,
+    // clock, demo1) - see js/framerate.js, js/demo.js, PROC clock in
+    // js/trdlsim.js. Wall-clock SECOND would make the frame-count branches
+    // flaky, so it is stubbed for the duration and restored afterwards.
+    const origSecond = SECOND;
+    SECOND = () => 42;
+    timerate = 2.0;
+    sigsperframe = 1;
+    f_lasttime = 0; f_cycles = 0; time = 100; flashtimer = 0;
+    framerate();                                // new second, 0 cycles
+    chk("fr cold delta", delta, 0.01);
+    chk("fr cold time", time, 100 + 0.01);
+    framerate();                                // same second -> count frames
+    framerate();
+    chk("fr same-second cycles", f_cycles, 2);
+    f_lasttime = 0; f_cycles = 25;              // >20 fps -> more sims/frame
+    framerate();
+    chk("fr fast delta", delta, 2.0 / 25);
+    chk("fr sigs up", sigsperframe, 2);
+    f_lasttime = 0; f_cycles = 5;               // clamped to 10 -> slower
+    framerate();
+    chk("fr clamp delta", delta, 2.0 / 10);
+    chk("fr sigs down", sigsperframe, 1);
+    f_lasttime = 0; f_cycles = 0; time = 86400 - 0.005; dayofwk = 7;
+    framerate();                                // midnight: Sun -> Mon (1)
+    chk("fr day wrap time", time, 0);
+    chk("fr day wrap dow", dayofwk, 1);
+    time = 86400 - 0.005; dayofwk = 8;          // special day stays special
+    f_lasttime = 0; f_cycles = 0;
+    framerate();
+    chk("fr special dow", dayofwk, 8);
+    time = 0; dayofwk = 1;
+    flashtimer = 1.9995;                        // 2s blink phase wraps
+    f_lasttime = 0; f_cycles = 0;
+    framerate();
+    chk("fr flash wrap", flashtimer, (1.9995 + 0.01 / 2) - 2);
+    SECOND = origSecond;
+
+    // clock (TRDLsim.opp:590): capture the exact status text.
+    const origPrintB = gPRINTB;
+    let clockTxt = null;
+    gPRINTB = (...a) => { clockTxt = a[0]; return origPrintB(...a); };
+    time = 15 * 3600 + 30 * 60 + 45; dayofwk = 3; flashtimer = 1.5;
+    clock();
+    gPRINTB = origPrintB;
+    chk("clock text", clockTxt, "2.0x WED 15:30");
+    chk("clock gUSE", gIDENTITY(), panel_window);
+
+    // gPRINTB right-align overflow keeps the string start visible: the box
+    // sits far left of a fresh (white) window, so without the clamp nothing
+    // at all would be drawn into it.
+    const clampWin = gCREATE(0, 0, 20, 20, 1);
+    gUSE(clampWin);
+    gFONT(4);
+    gAT(-50, 15);
+    gPRINTB("AB", 10, 1, 0);
+    ge("printb clamp ink",
+      nonWhite(contexts.get(clampWin).c.getImageData(0, 0, 20, 20)), 1);
+    gCLOSE(clampWin);
+    gUSE(panel_window);
+
+    // failure (failure.opp): deterministic spawn + expiry via seeded RND.
+    // updatefailure calls RND exactly three times: pick test, index, fail
+    // time - replay the seed first to predict the results.
+    const fdev = createfailuredevice();
+    chk("fail chance", fdev.chance_circ_fail, 0.0005);
+    chk("fail time cfg", fdev.time_circ_fail, 30);
+    chk("fail lists empty", fdev.failedcirclist.length + fdev.failedcirctimelist.length, 0);
+    delta = 0.01;
+    fdev.chance_circ_fail = 1000;               // RND < 1000*delta: always
+    RANDOMIZE(12345);
+    RND();                                      // line 40 pick test
+    const rIdx = RND();                         // line 44 index
+    const rTime = RND();                        // line 55 fail time
+    RANDOMIZE(12345);
+    updatefailure(fdev);
+    const nAll = circuitlist.length + junctionlist.length;
+    const expIdx = Math.trunc(rIdx * nAll - 1);
+    const expCirc = expIdx < circuitlist.length
+      ? circuitlist[expIdx] : junctionlist[expIdx - circuitlist.length];
+    chk("fail spawned", fdev.failedcirclist.length, 1);
+    chk("fail pick", fdev.failedcirclist[0], expCirc);
+    chk("fail failtime", fdev.failedcirctimelist[0], 60 * (rTime + 0.5) * 30);
+    chk("fail entered", expCirc.numtrains, 1);
+    fdev.chance_circ_fail = 0;                  // no respawn on the expiry tick
+    fdev.failedcirctimelist[0] = delta * 0.5;   // due on the next tick
+    updatefailure(fdev);
+    chk("fail expired", fdev.failedcirclist.length, 0);
+    chk("fail times empty", fdev.failedcirctimelist.length, 0);
+    chk("fail left", expCirc.numtrains, 0);
+    chk("fail state", expCirc.state, STATE_FREE);
+
+    // demo1 (DEMO.OPP) never returns; swap userinput for a frame budget so
+    // the harness watches a few iterations (framerate, input, junction,
+    // signal and clock passes) and can then leave the loop.
+    const demoBudget = new Error("demo1 frame budget");
+    const origUserinput = userinput;
+    let demoFrames = 0;
+    userinput = async () => {
+      demoFrames += 1;
+      if (demoFrames > 5) throw demoBudget;
+      await origUserinput();
+    };
+    const demoErr = await demo1().then(() => null, e => e);
+    userinput = origUserinput;
+    chk("demo1 frames", demoFrames, 6);
+    chk("demo1 stopped", demoErr && demoErr.message, demoBudget.message);
+    chk("demo1 armed", evstatus, KErrFilePending);
+    chk("demo1 panel current", gIDENTITY(), panel_window);
 
     // ------------------------------------------------------- screen composite
     flushGraphics();
