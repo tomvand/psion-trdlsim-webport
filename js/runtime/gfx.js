@@ -1,11 +1,15 @@
 /* ============================================================================
  * TRDLsim webport - js/runtime/gfx.js
  *
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ *
  * EPOC32 graphics runtime: window system + the g* primitives used by TRDLsim.
  * Extracted from the Phase 0 renderer spike (dev.html), which was verified
  * headless (see tmp/spikeharness/run.js) against the real panel
- * scene.  Semantics are pinned from OpoLua (github.com/inseven/opolua,
- * EPOC32-faithful reimplementation); the important decisions:
+ * scene.  Semantics are pinned from OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - the
+ *   EPOC32-faithful reimplementation, behaviour translated not copied;
+ *   the important decisions:
  *
  *   - gPRINT uses baseline coords: text top = y - font.ascent.
  *   - gPRINTB fills [pos.x, pos.y-ascent-top, width, top+texth+bottom] with
@@ -33,7 +37,8 @@
  *   - Text glyph source rect: (ch%32)*maxwidth, (ch/32)*charh in the atlas;
  *     font PNGs are 1-bit (0=black glyph, 1=white bg) -> alpha mask, glyph
  *     pixels drawn in the current colour, background pixels transparent.
- *   - New windows/bitmap contexts start white (EPOC erases to background).
+ *   - New windows/bitmap contexts erase to the window background: white on
+ *     EPOC, retinted to #a1a395 by the color palette (user 2026-11-22).
  *   - Default/window font: KFontArialNormal15; gFONT 4 -> KFontCourierNormal8
  *     (FontAliases); iprint/busy windows use KFontArialNormal15.
  *   - drawInfoPrint (gIPRINT/BUSY box): winHeight=23, cornerInset=5,
@@ -49,6 +54,7 @@
  *
  * OPL procedure names are kept verbatim (gCOPY, gPRINT, gIPRINT, ...);
  * OPL case-insensitivity: sources write these in lower/mixed case.
+ * License: MIT (c) tomvand
  * ========================================================================== */
 
 const SCREEN_W = 640, SCREEN_H = 240;   // Series 5 virtual screen (layout math exact)
@@ -80,6 +86,12 @@ function copyToCanvas(img) {
   ctx.drawImage(img, 0, 0);
   return c;
 }
+
+// Color assets (user decision, vibe/todo.md 2026-11-20): assets/color/*.png
+// supersede the 4-level EPOC originals (which stay in assets/ as backup) and
+// the old dark-grey level lift (postponed.md item 1) is dropped - the color
+// rasters carry the intended levels directly, so no runtime tint of 0x55 is
+// needed any more. PNG bytes still ship untouched (provenance).
 
 function makeFont(name, charh, ascent, maxwidth, widthsCsv, mask) {
   return {
@@ -121,7 +133,7 @@ async function loadAssets() {
   BITMAPS.set("signal", copyToCanvas(sig));
   BITMAPS.set("symbol", copyToCanvas(sym));
   BITMAPS.set("text4x8", copyToCanvas(t48));
-  // metrics = (name, charh, ascent, maxwidth) from assets/font_*.json (descent
+  // metrics = (name, charh, ascent, maxwidth) from assets/external/font_*.json (descent
   // = charh - ascent; FON descent is not exported to the JSON - see gINFO)
   COURIER8 = makeFont("KFontCourierNormal8", 8, 7, 6, COURIER_W, buildFontMask(fc));
   COURIER8.uid = 0x10000261;
@@ -138,6 +150,37 @@ async function loadAssets() {
   BORDERS.set(0x20084, copyToCanvas(b84));    // gBUTTON state 0 (up)
   BORDERS.set(0x20042, copyToCanvas(b42));    // gBUTTON state 1 (pressed)
   BORDERS.set(0x20054, copyToCanvas(b54));    // gBUTTON state 2 (pressed/pushed)
+  for (const pat of BORDERS.values()) buildOutsideMask(pat);
+}
+
+// Round-frame corner cutouts (user report 2026-11-22): the border PNGs are
+// transparent OUTSIDE the frame curve, so the window fill used to show
+// through as a few rogue pixels at each window-rect corner. Flood-fill the
+// pattern from its edge through alpha-0 pixels: everything reachable without
+// crossing an opaque frame pixel lies outside the frame; draw9slice clears
+// those destination pixels to transparent so the panel shows through the
+// cutout (border_thin: exactly 3 px per corner, 12 total; the other
+// patterns are opaque at the edge and get an all-zero mask).
+function buildOutsideMask(pat) {
+  const w = pat.width, h = pat.height;
+  const d = pat.getContext("2d").getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h);
+  let any = false;
+  const stack = [];
+  const push = (x, y) => {
+    const i = y * w + x;
+    if (!mask[i] && d[i * 4 + 3] === 0) { mask[i] = 1; any = true; stack.push(i); }
+  };
+  for (let x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
+  for (let y = 0; y < h; y++) { push(0, y); push(w - 1, y); }
+  while (stack.length) {
+    const i = stack.pop(), x = i % w, y = (i / w) | 0;
+    if (x > 0) push(x - 1, y);
+    if (x + 1 < w) push(x + 1, y);
+    if (y > 0) push(x, y - 1);
+    if (y + 1 < h) push(x, y + 1);
+  }
+  pat.outside = { data: mask, any };
 }
 
 // ============================================================================
@@ -161,14 +204,16 @@ function newContext(x, y, w, h, isWindow) {
     gmode: 0,                 // KgModeSet (OpoLua newGraphicsContext: mode/tmode 0)
     tmode: 0,                 // KtModeSet
     displayMode: 0,           // gCREATE mode bits (gINFO().displayMode)
-    color: [0, 0, 0],
-    bgcolor: [255, 255, 255],
+    color: [4, 4, 4],           // palette black (color spec, vibe/todo.md)
+    // palette white (user 2026-11-22: overlay/dialog window backgrounds map
+    // White -> #a1a395 like every other white drawing colour)
+    bgcolor: [161, 163, 149],
     pos: { x: 0, y: 0 },
   };
   ctx.c = ctx.canvas.getContext("2d");
   ctx.c.imageSmoothingEnabled = false;
   ctx.c.fillStyle = css(ctx.bgcolor);
-  ctx.c.fillRect(0, 0, w, h);   // EPOC erases new windows to white
+  ctx.c.fillRect(0, 0, w, h);   // EPOC erases new windows to background
   contexts.set(id, ctx);
   return ctx;
 }
@@ -258,15 +303,22 @@ function gSETWIN(x, y, w, h) {
   const c = useCtx();
   c.x = x; c.y = y;
   if (w !== undefined) {
-    if (w !== c.w || h !== c.h) {
-      // TRDLsim only repositions with gSETWIN (VIEW.OPP); implement resize
-      // for API completeness: fresh white buffer, state kept.
-      c.w = Math.max(1, w | 0); c.h = Math.max(1, h | 0);
+    const nw = Math.max(1, w | 0), nh = Math.max(1, h | 0);
+    if (nw !== c.w || nh !== c.h) {
+      // Resize keeps the painted content, clipped to the new bounds. The
+      // timetable (trainmgr2.opp) prints its rows first and only then sizes
+      // the window to fit, so a fresh buffer here blanked it - user bug
+      // 2026-11-19 ("window opens at correct size, but text is not shown").
+      // EPOC's window server keeps the overlap on a resize, which is why the
+      // original worked with the same draw-then-gSETWIN order.
+      const old = c.canvas;
+      c.w = nw; c.h = nh;
       c.canvas = makeCanvas(c.w, c.h);
       c.c = c.canvas.getContext("2d");
       c.c.imageSmoothingEnabled = false;
       c.c.fillStyle = css(c.bgcolor);
       c.c.fillRect(0, 0, c.w, c.h);
+      if (old) c.c.drawImage(old, 0, 0);
     }
   }
 }
@@ -521,7 +573,7 @@ function drawText(text, x, y, mode, xflags) {
   // mask with 'difference' (|dst - white| = NOT dst under the ink only).
   const invert = (mode === 2);
   const paint = (mode === 1) ? bg : fg;
-  const atlas = invert ? tintedAtlas(font, [255, 255, 255]) : tintedAtlas(font, paint);
+  const atlas = invert ? tintedAtlas(font, [161, 163, 149]) : tintedAtlas(font, paint);
   const y0 = Math.floor(y);
   let cx = Math.floor(x);
   if (invert) c.c.globalCompositeOperation = "difference";
@@ -604,6 +656,30 @@ function draw9slice(src, dx, dy, dw, dh) {
   blit(0, s, s, ph - 2 * s, dx, dy + s, s, dh - 2 * s);
   blit(pw - s, s, s, ph - 2 * s, dx + dw - s, dy + s, s, dh - 2 * s);
   blit(s, s, pw - 2 * s, ph - 2 * s, dx + s, dy + s, dw - 2 * s, dh - 2 * s);
+  // Round-frame cutouts: clear the destination pixels the pattern marks as
+  // outside the frame (buildOutsideMask) - the straight edges carry the
+  // frame at the pattern edge, so only the 4 corner pieces ever match.
+  const outside = src.outside;
+  if (outside && outside.any) {
+    const clearCorner = (sx, sy, tx, ty) => {
+      const id = c.c.getImageData(tx, ty, s, s);
+      const d = id.data;
+      let hit = false;
+      for (let yy = 0; yy < s; yy++) {
+        for (let xx = 0; xx < s; xx++) {
+          if (outside.data[(sy + yy) * pw + (sx + xx)]) {
+            d[(yy * s + xx) * 4 + 3] = 0;
+            hit = true;
+          }
+        }
+      }
+      if (hit) c.c.putImageData(id, tx, ty);
+    };
+    clearCorner(0, 0, dx, dy);
+    clearCorner(pw - s, 0, dx + dw - s, dy);
+    clearCorner(0, ph - s, dx, dy + dh - s);
+    clearCorner(pw - s, ph - s, dx + dw - s, dy + dh - s);
+  }
 }
 
 function gBORDER(flags, w, h) { gXBORDER(0, flags, w, h); }
@@ -629,12 +705,13 @@ function gXBORDER(type, flags, w, h) {
 
 // ============================================================================
 // Colour helpers (opl.lua darkGrey/lightGrey/black/white - g* colour preset
-// calls used by the dialog engine and gBUTTON)
-// ============================================================================
-function darkGrey() { gCOLOR(0x55, 0x55, 0x55); }
-function lightGrey() { gCOLOR(0xAA, 0xAA, 0xAA); }
-function black() { gCOLOR(0, 0, 0); }
-function white() { gCOLOR(0xFF, 0xFF, 0xFF); }
+// calls used by the dialog engine and gBUTTON).  Retinted to the color
+// palette (user decision, vibe/todo.md 2026-11-20): the EPOC greys read as
+// the browser equivalents below on the dark screen.
+function darkGrey() { gCOLOR(0x62, 0x64, 0x57); }   // 98,100,87
+function lightGrey() { gCOLOR(0x89, 0x8B, 0x7E); }  // 137,139,126
+function black() { gCOLOR(0x04, 0x04, 0x04); }      // 4,4,4
+function white() { gCOLOR(0xA1, 0xA3, 0x95); }      // 161,163,149
 
 // ============================================================================
 // gBUTTON (opl.lua gBUTTON, Series 5 path only - TRDLsim targets the S5 and
@@ -658,7 +735,7 @@ function gBUTTON(text, type, width, height, state, bmpId, maskId, layout) {
     descent = m.descent;
     lineh = m.charh;
   }
-  gCOLORBACKGROUND(0xFF, 0xFF, 0xFF);
+  gCOLORBACKGROUND(0xA1, 0xA3, 0x95);       // white retinted (color palette)
   lightGrey();                       // S5 button face colour (0x80 range)
   if (state === 0) {
     gXBORDER(2, 0x84, width, height);
@@ -800,11 +877,11 @@ function drawInfoPrint(winId, text, corner) {
   else if (corner === 2) { x = SCREEN_W - w - cornerInset; y = cornerInset; }
   else { x = SCREEN_W - w - cornerInset; y = SCREEN_H - winHeight - cornerInset; }
   gSETWIN(x, y, w, winHeight);
-  gCOLOR(0, 0, 0);
+  gCOLOR(0x04, 0x04, 0x04);                 // black retinted (color palette)
   gAT(0, 0);
   gFILL(w, winHeight);                    // black box
   gXBORDER(2, 0x94);                      // rounded frame pattern
-  gCOLOR(255, 255, 255);
+  gCOLOR(0xA1, 0xA3, 0x95);               // white retinted (color palette)
   gAT(inset, 4 + win.font.ascent);        // texty=4, baseline = 4 + ascent
   gPRINTCLIP(text, actualTextWidth);
   cur = prevCur;
@@ -866,7 +943,7 @@ function BUSY(text, corner, delay) {
 function flushGraphics() {
   const scr = document.getElementById("screen").getContext("2d");
   scr.imageSmoothingEnabled = false;
-  scr.fillStyle = "rgb(255,255,255)";
+  scr.fillStyle = "rgb(4,4,4)";            // dark screen bg (color palette)
   scr.fillRect(0, 0, SCREEN_W, SCREEN_H);
   const curVisible = cursorVisibleNow();
   for (const win of zorder) {

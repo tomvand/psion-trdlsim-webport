@@ -1,0 +1,106 @@
+PROVENANCE DECLARATION - assets/external/
+==========================================
+
+This file was written by AI via opencode (agent: opencode/mimo-v2.6-flash-free)
+for tomvand. It is a provenance notice, not a grant of rights.
+
+
+1. What is in this directory
+============================
+15 files used by the TRDLsim web port for text rendering and dialog/window
+chrome:
+
+  fonts   font_courier8.png / .json   (EPOC Courier 8)
+          font_arial15.png  / .json   (EPOC Arial 15)
+          font_arial11.png  / .json   (EPOC Arial 11)
+          font_bold11.png   / .json   (EPOC Arial 11 Bold)
+          font_eiksym15.png / .json   (EPOC Eikon symbols 15)
+
+  borders border_thin.png              (thin/plain window frame)
+          border_info.png              (info window frame)
+          border_20084.png             (S5 button state, gXBORDER(2,flags))
+          border_20042.png             (S5 button state)
+          border_20054.png             (S5 button state)
+
+The .png files are glyph and frame bitmaps. The .json files carry the
+per-character advance widths for the matching bitmap.
+
+
+2. Where they came from
+=======================
+Every one of the 15 files is a byte-identical copy of a file published in
+the OpoLua project's resources/ directory:
+
+  https://github.com/inseven/opolua/tree/main/resources
+  OpoLua licence: https://github.com/inseven/opolua/blob/main/LICENSE (MIT)
+
+Verified with cmp against a clone of OpoLua:
+
+  fonts/10000261/10000261.{png,json}  -> font_courier8.{png,json}
+  fonts/100001F5/100001F5.{png,json}  -> font_arial15.{png,json}
+  fonts/100001F3/100001F3.{png,json}  -> font_arial11.{png,json}
+  fonts/100001F0/100001F0.{png,json}  -> font_bold11.{png,json}
+  fonts/100000CD/100000CD.{png,json}  -> font_eiksym15.{png,json}
+  borders/epoc32/00000.png            -> border_thin.png
+  borders/epoc32/20094.png            -> border_info.png
+  borders/epoc32/20084.png            -> border_20084.png
+  borders/epoc32/20042.png            -> border_20042.png
+  borders/epoc32/20054.png            -> border_20054.png
+
+Nothing here was modified: no pixels, no metrics, no re-encoding. Only the
+file names differ, so that the port's asset keys stay descriptive.
+
+
+3. Copyright status - read this
+===============================
+These are NOT original work of the port and NOT covered by OpoLua's MIT
+licence.
+
+OpoLua's own LICENCE file states that the MIT grant covers only its source
+code, and that:
+
+  "Original assets and resources (located in 'resources') remain copyright
+   their creators and are not covered by the licenses herein."
+
+(OpoLua LICENSE, lines 23-24; OpoLua itself is Copyright (c) 2021-2026
+Jason Morley, Tom Sutcliffe. Its third component, qt/, is GPLv2-or-later and
+is not used by this port - only core/ (MIT) is referenced.)
+
+Those resources are, in turn, system assets extracted from EPOC32 / Symbian
+OS software - typefaces and window-frame patterns shipped with Psion and
+Symbian devices. Their copyright rests with their original creators
+(Psion / Symbian and their licensors), not with the OpoLua authors and not
+with tomvand.
+
+Status: redistribution here is PROVISIONAL and deliberately conservative.
+The files are republished byte-identical, unmodified, for the sole purpose
+of rendering the ported game's own text and chrome, with this declaration
+attached. No ownership is claimed and no additional rights are granted by
+this file.
+
+This matches provisional decision (b) recorded in AGENTS.md (2026-11-12):
+ship with a licence file declaring extracted-EPOC provenance, rather than
+(a) substituting metric-compatible free fonts (needs a bitmap rasteriser
+that is not available in this environment) or (c) waiting for a written
+clarification from the OpoLua authors. That question is still open and may
+be revisited.
+
+
+4. What is NOT covered by this declaration
+==========================================
+Everything else in the repository - the ported JavaScript, build.py, the
+game's OPL sources, PANEL/ data, res/*.MBM, and the artwork in assets/
+(element, junction, signal, symbol, text4x8 and assets/color/) - is tomvand's
+own work, or is attributed separately. Those carry the per-file line
+"License: MIT (c) tomvand" (provisional).
+
+
+5. How this file is used by the build
+======================================
+python3 build.py reads this file and embeds its full text as a comment near
+the top of the generated index.html, so the declaration travels with the
+single self-contained file that is published on GitHub Pages.
+
+
+tomvand - author of TRDLsim (the OPL game and its artwork)
+OpoLua  - https://github.com/inseven/opolua

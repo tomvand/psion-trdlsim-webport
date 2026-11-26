@@ -267,15 +267,21 @@ function getnextcircuit(cur, dir, last) {
   if (type === TYPE_CIRCUIT) {
     return cur.connect[dir];
   } else if (type === TYPE_JUNCTION) {
+    // DIVERGENCE (user decision 2026-11-18, tomvand): follow the commanded
+    // tgt_dir instead of the animated position (dir) like the OPL original
+    // (CIRCUIT.OPP:268,275 uses j@->dir). All callers - route walks, aspect
+    // checks, trains - resolve through the target, so e.g. cancelroute works
+    // the instant a route is set instead of silently no-oping until the
+    // points finish moving.
     if (cur.basedir === dir) {
-      const jndir = INT(cur.dir + 0.5);
+      const jndir = INT(cur.tgt_dir + 0.5);
       if (last !== null && cur.connect[jndir] !== last) {
         return null;
       } else {
         return cur.connect[JN_DIR_BASE];
       }
     } else {
-      const jndir = INT(cur.dir + 0.5);
+      const jndir = INT(cur.tgt_dir + 0.5);
       return cur.connect[jndir];
     }
   } else {

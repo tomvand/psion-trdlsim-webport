@@ -1,10 +1,14 @@
 /* ============================================================================
  * TRDLsim webport - js/runtime/opl.js
  *
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ *
  * OPL language semantics (non-graphics, non-event, non-file builtins).
- * Every behaviour is pinned from OpoLua (github.com/inseven/opolua, the
- * EPOC32-faithful reimplementation); where OpoLua itself looks wrong for
- * this game the divergence is called out inline.
+ * Every behaviour is pinned from OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - the
+ *   EPOC32-faithful reimplementation, behaviour translated not copied;
+ *   where OpoLua itself looks wrong for this game the divergence is
+ *   called out inline.
  *
  * Translator contract (Phase 2, module by module):
  *   - OPL suffixes are dropped: key% -> key, txt$ -> txt, obj& -> obj.
@@ -30,6 +34,7 @@
  *   - ONERR regions: `ONERR label` opens a try region, `ONERR OFF` closes
  *     it (translator); OplError is the only catchable class - ERR is set
  *     and the region jumps to its label via oplOnerr.
+ * License: MIT (c) tomvand
  * ========================================================================== */
 
 // ----------------------------------------------------------------------------
@@ -262,37 +267,75 @@ function MONTH() { return new Date().getMonth() + 1; }
 function YEAR() { return new Date().getFullYear(); }
 
 // ----------------------------------------------------------------------------
-// Sound: BEEP pitch, duration
+// Sound: BEEP durationUnits, pitch
 //
-// freq = 512000 / (pitch + 1) Hz is pinned from OpoLua ops.Beep. Duration
-// unit: OpoLua multiplies by 1/32 (seconds), but every TRDLsim call site
-// (telephone.opp: BEEP 20,1000 in the ring cadence, BEEP 5,700, BEEP 5,10)
-// only makes sense as milliseconds, so the duration is taken as ms - i.e.
-// OpoLua's /32 is treated as its own bug for this port. Like OpoLua the
-// call blocks for the tone's duration (async here); headless/no-audio
-// contexts simply wait it out silently.
+// OPL: BEEP durationUnits, pitch% - freq = 512000 / (pitch + 1) Hz, and the
+// duration is arg1 in units of 1/32 second (OpoLua ops.Beep pops pitch = arg2
+// first, then duration = arg1 * 1/32 s; handleStandardOp pushes args in
+// source order). Confirmed independently by EPOC's own Welcome script:
+// PROC pitch:(frequency) RETURN (512.0/(frequency/1000.0))-1.0 and
+// PROC note:(duration, pitch) BEEP duration * 16, pitch - A4 440 Hz needs
+// pitch 1162 -> 512000/1163 = 440.2 Hz, so the second BEEP arg is the pitch.
+// TRDLsim call sites (telephone.opp): BEEP 20,1000 = 511.5 Hz for 625 ms
+// (ring cadence), BEEP 5,10 = 46545 Hz (ultrasonic, inaudible) for 156 ms,
+// BEEP 5,700 = 730.4 Hz for 156 ms (placecall alert). Like OpoLua the call
+// blocks for the tone's duration (async here); headless/no-audio contexts
+// simply wait it out silently. Frequencies above the audible range are not
+// scheduled (a browser oscillator at 46 kHz is inaudible anyway).
+//
+// Browsers only start audio after a user gesture, so oplPrimeAudio (wired
+// from evAttachInput) creates/resumes the context on the first pointer or
+// key event; tones requested before that are dropped (autoplay policy).
 // ----------------------------------------------------------------------------
 let oplAudioCtx = null;
-async function BEEP(pitch, durationMs) {
-  const freq = 512000 / (pitch + 1);
+function oplAudioCtxGet() {
+  if (oplAudioCtx === null) {
+    const AC = (typeof AudioContext !== "undefined") ? AudioContext
+      : (typeof webkitAudioContext !== "undefined") ? webkitAudioContext : null;
+    if (AC) { try { oplAudioCtx = new AC(); } catch (e) { oplAudioCtx = null; } }
+  }
+  return oplAudioCtx;
+}
+// One-shot prime on the first real user gesture (see header): creates the
+// context (never before a gesture - browsers warn and block autoplay) and
+// resumes it. Idempotent, harmless where there is no audio.
+function oplPrimeAudio() {
   try {
-    if (oplAudioCtx === null) {
-      const AC = (typeof AudioContext !== "undefined") ? AudioContext
-        : (typeof webkitAudioContext !== "undefined") ? webkitAudioContext : null;
-      if (AC) oplAudioCtx = new AC();
-    }
-    if (oplAudioCtx && oplAudioCtx.state !== "closed") {
-      if (oplAudioCtx.state === "suspended") oplAudioCtx.resume().catch(() => {});
-      const osc = oplAudioCtx.createOscillator();
-      const gain = oplAudioCtx.createGain();
-      osc.type = "square";
-      osc.frequency.value = freq;
-      gain.gain.value = 0.05;
-      osc.connect(gain).connect(oplAudioCtx.destination);
-      osc.start();
-      setTimeout(() => { try { osc.stop(); } catch (e) {} }, durationMs);
+    const ctx = oplAudioCtxGet();
+    if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  } catch (e) { /* audio unavailable -> silent */ }
+}
+// Fire-and-forget tone used by BEEP and by the console BEL (PRINT CHR$(7)).
+// Non-blocking; no-ops without a primed context or outside (0, 20000] Hz
+// (BEEP 5,10 -> 46.5 kHz is ultrasonic - a browser oscillator there is
+// inaudible, so no node is started).
+function oplTone(freq, durationMs) {
+  if (!(freq > 0) || freq > 20000) return;
+  try {
+    const ctx = oplAudioCtx;                     // null until first gesture
+    if (!ctx || ctx.state === "closed") return;
+    const start = () => {
+      try {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = freq;
+        gain.gain.value = 0.05;
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { try { osc.stop(); } catch (e) {} }, durationMs);
+      } catch (e) { /* audio unavailable -> silent */ }
+    };
+    if (ctx.state === "running") start();
+    else if (ctx.state === "suspended") {        // prime still in flight
+      ctx.resume().then(() => { if (ctx.state === "running") start(); }).catch(() => {});
     }
   } catch (e) { /* audio unavailable -> silent */ }
+}
+async function BEEP(durationUnits, pitch) {
+  const freq = 512000 / (pitch + 1);
+  const durationMs = (durationUnits / 32) * 1000;
+  oplTone(freq, durationMs);
   await new Promise(r => setTimeout(r, durationMs));
 }
 
@@ -300,12 +343,27 @@ async function BEEP(pitch, durationMs) {
 // Device console output: the OPL console is not ported as a window, but
 // PRINT carries load/link diagnostics the player must be able to see -
 // surface them on the browser console (game state never goes through PRINT).
+//
+// BEL (CHR$(7)): the game's important console alerts (console.js
+// printmessage for #/! messages, parser.js diagnostics, signal.js,
+// timetable.js) print BEL so the original's console rings an audible
+// alert. OpoLua has no tone for it (iohPrint passes \x07 through to the
+// host terminal, which beeps), so this port approximates the bell with a
+// short 1 kHz blip per BEL, non-blocking (PRINT is synchronous throughout
+// the port) and staggered 150 ms so a triple BEL reads as three beeps.
+// Silent until the first user gesture primes the AudioContext.
 // ----------------------------------------------------------------------------
+const OPL_BEL_FREQ = 1000;   // Hz - approximation of the EPOC console bell
+const OPL_BEL_MS = 100;      // ms per blip
+const OPL_BEL_STAGGER = 150; // ms between consecutive BEL blips
 function PRINT() {
-  if (typeof console !== "undefined" && console.log) {
-    const parts = [];
-    for (let i = 0; i < arguments.length; i++) parts.push(String(arguments[i]));
-    console.log(parts.join(""));
+  let text = "";
+  for (let i = 0; i < arguments.length; i++) text += String(arguments[i]);
+  const bels = (text.match(/\x07/g) || []).length;
+  text = text.replace(/\x07/g, "");            // BEL is non-printing
+  if (typeof console !== "undefined" && console.log) console.log(text);
+  for (let i = 0; i < bels; i++) {
+    setTimeout(() => oplTone(OPL_BEL_FREQ, OPL_BEL_MS), i * OPL_BEL_STAGGER);
   }
 }
 

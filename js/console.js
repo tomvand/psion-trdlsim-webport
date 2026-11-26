@@ -10,15 +10,14 @@
  * STRUCT s_console -> class s_console (temp$(5,255)/tempnum%(5) keep OPL
  * 1-based slots). The global console@ is renamed `oplconsole` (a top-level
  * `console` would shadow the harness/browser console - see AGENTS.md).
- * NAMING: global telephone@ instance stays `telephone`; the TELEPHONE
- * console command would call PROC telephone (telephone.opp) - not ported
- * yet, branch left empty with a comment (resolve with telephone.opp).
+ * NAMING: global telephone@ instance is `opltelephone` (PROC telephone in
+ * telephone.opp takes the plain name - same clash pattern as console@).
  * `@(interpreter$):(msg)` -> OPL_PROCS[interpreter](msg) (registered below).
  * GEN$(pointer) debug lines (RES/STATE/JSTATE/ASPECT) print String(obj)
  * instead of an EPOC address - no address space in JS; debug-only paths.
- * Branches calling unported PROCs (setroute, createtrain, ...) are only
- * reachable if those commands are typed - Phase 2b never does.
- * processmessage is async (QUIT awaits GET); updateconsole awaits it.
+ * The P/L temp branches null-check their lookups (903a is Tilburg-only).
+ * processmessage is async (QUIT awaits GET); updateconsole awaits it and
+ * the @(interpreter) path on Enter (CONSOLE.OPP:56-67).
  * License: MIT (c) tomvand
  * ========================================================================== */
 
@@ -43,9 +42,9 @@ async function initialiseconsole() {
   gPRINTB("0 Calls waiting", 124, 3, 0);
   gAT(2, 25);
   gPRINTB("<Place call>", 124, 3, 0);
-  telephone = new s_telephone();
-  telephone.callerlist = createlist();
-  telephone.functionlist = createlist();
+  opltelephone = new s_telephone();
+  opltelephone.callerlist = createlist();
+  opltelephone.functionlist = createlist();
 
   clock_window = gCREATE(558, 228, 82, 12, 1);
   gBORDER(0);
@@ -84,12 +83,11 @@ async function updateconsole(key) {
       oplconsole.curmsg = LEFT$(oplconsole.curmsg, LEN(oplconsole.curmsg) - 1);
     } else if (key === 13) {
       if (oplconsole.interpreter === "") {
-        // processmessage:  - deferred until timetable/trainmgr/routeserver
-        // are ported (CONSOLE.OPP processmessage); Enter now only clears.
+        await processmessage(oplconsole.curmsg);
       } else {
         // Roep externe functie aan
-        // @(console@->interpreter$):(console@->curmsg$)  - deferred with
-        // processmessage above (console@->interpreter$ is set from there).
+        // @(console@->interpreter$):(console@->curmsg$)
+        await OPL_PROCS[oplconsole.interpreter](oplconsole.curmsg);
       }
       gUSE(console_window);
       oplconsole.curmsg = "";
@@ -259,26 +257,31 @@ async function processmessage(msg) {
       }
     }
   } else if (msg === "P") { // Tijdelijk
-    t = createtrain("TEST", DIR_DN, 200);
+    // 903a is a Tilburg circuit; null-guard so DenHaagHS (or any panel
+    // without it) does not crash (source would UB on the null circuit).
     circ = getcircuitbyname("903a");
-    placetrain(t, circ, 20);
-    ptr = circ.signal[DIR_DN];
-    setberth(ptr, t.name);
-    printmessage(GEN$(t.circuitaddrlist.length, 3) + ", " + GEN$(t.circuitposlist[0], 6));
+    if (circ !== null) {
+      t = createtrain("TEST", DIR_DN, 200);
+      placetrain(t, circ, 20);
+      ptr = circ.signal[DIR_DN];
+      if (ptr !== null) setberth(ptr, t.name);
+      printmessage(GEN$(t.circuitaddrlist.length, 3) + ", " + GEN$(t.circuitposlist[0], 6));
+    }
   } else if (msg === "L") { // Tijdelijk
     t = gettrainbyname("TEST");
-    changetrainlength(t, 500);
+    if (t !== null) changetrainlength(t, 500);
   } else if (msg === "NAME") { // Tijdelijk
     string = "$L2$LA$R2$N$M3,2$$x2,+4$";
-    // ADDR by-ref not modelled (no flat memory); parsename unported.
-    parsename(string, "na01me");
+    // parsename returns the rewritten string (no flat memory for POKE$);
+    // the string's "$M3,2$" should use ";" - LEFT$(txt,-1) throws
+    // (latent bug kept, console.opp:241-243).
+    string = parsename(string, "na01me");
     printmessage(string);
   } else if (msg === "PING") { // Tijdelijk
     printmessage("/Press enter...");
     oplconsole.interpreter = "ping";
   } else if (msg === "TELEPHONE") { // Tijdelijk
-    // telephone: - PROC telephone (telephone.opp) not ported yet; the
-    // global `telephone` here is the s_telephone instance, not a callable.
+    await telephone();
   } else if (LEFT$(msg, 9) === "SHOWNAME ") {
     string = RIGHT$(msg, LEN(msg) - 9);
     sig = getsignalbyname(string);
@@ -336,8 +339,8 @@ async function processmessage(msg) {
     printmessage("Length: " + FIX$(consist.length, 2, 7));
   } else {
     if (LOC(msg, " ") === 0) {
-      // display timetable
-      tmgrdisplaytimetable(msg);
+      // display timetable (trainmgr2.opp; async - PAUSE waits for a key)
+      await tmgrdisplaytimetable(msg);
     } else {
       // set route
       setroute(msg);
@@ -354,9 +357,9 @@ function printmessage(msg) {
   // Toon tekst
   if (LEFT$(msg, 1) === "~") {
     // Zwakke boodschap
-    gCOLOR(64, 64, 64);
+    gCOLOR(0x62, 0x64, 0x57);               // dark-grey retint (color palette)
     gPRINT(RIGHT$(msg, LEN(msg) - 1));
-    gCOLOR(0, 0, 0);
+    gCOLOR(0x04, 0x04, 0x04);               // black retint (color palette)
   } else if (LEFT$(msg, 1) === "#") {
     PRINT(CHR$(7));
     gPRINT(RIGHT$(msg, LEN(msg) - 1));

@@ -1,7 +1,12 @@
 /* ============================================================================
  * TRDLsim webport - js/runtime/events.js
  *
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ *
  * Event runtime: OPL input keywords + the frame pump.
+ * Reference for OPL/EPOC input semantics: OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied.
  *
  * Model (pinned from OpoLua core/src/{opl,ops}.lua + qt/oplruntime.cpp):
  *
@@ -65,6 +70,7 @@
  *     so e.altKey is mapped to the fn modifier and Fn-<digit> (goto view,
  *     TRDLsim.opp:641) stays reachable as Alt-<digit>; wheel scrolling
  *     lives in startuserinput (trdlsim.js).
+ * License: MIT (c) tomvand
  * ========================================================================== */
 
 // Event type ids (opldefs.h EventId) and pointer types.
@@ -491,6 +497,17 @@ function evAttachInput() {
 
   document.addEventListener("keydown", evOnKeydown, false);
   document.addEventListener("keyup", evOnKeyup, false);
+
+  // Browsers only start audio after a user gesture: prime the AudioContext
+  // (opl.js) on the first pointer/key event so BEEP and console BEL tones
+  // are audible; one-shot and harmless where there is no audio.
+  const primeAudio = () => {
+    document.removeEventListener("pointerdown", primeAudio, false);
+    document.removeEventListener("keydown", primeAudio, false);
+    oplPrimeAudio();
+  };
+  document.addEventListener("pointerdown", primeAudio, false);
+  document.addEventListener("keydown", primeAudio, false);
 
   canvas.addEventListener("pointerdown", e => {
     if (e.button !== undefined && e.button !== 0) return;

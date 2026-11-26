@@ -1,6 +1,8 @@
 /* ============================================================================
  * TRDLsim webport - js/runtime/dialogs.js
  *
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ *
  * Lightweight HTML/JS dialog layer (user decision: not a port of OpoLua's
  * dialog.lua). Native <select>/<input>/buttons over the canvas; fidelity to
  * EPOC32 dialog chrome is deferred. OPL-facing d* / DIALOG semantics are
@@ -44,6 +46,13 @@ const KDTimeWithSeconds = 1;
 const KDTimeDuration = 2;
 const KDTimeNoHours = 4;
 const KDTime24Hour = 8;
+
+// DOM control chrome for dlgRender (color palette, user 2026-11-22): the
+// native white/grey of <select>/<input>/<button> maps onto the same
+// #a1a395 panel ink / #040404 text / #626457 border the g* drawings use.
+// Only referenced from dlgRender, so the headless harness never sees it -
+// the DOM smoke block asserts it is defined.
+const DLG_CTL = "background:#a1a395;color:#040404;border:1px solid #626457;";
 
 // dlgDialog: dialog under construction (dINIT..DIALOG). dlgActive: running
 // dialog {def, resolve, msg, ...} | null. var (not let) so events.js can
@@ -481,20 +490,23 @@ function dlgCollectFiles(dir, glob) {
 function dlgRender(a) {
   const def = a.def;
   const root = document.createElement("div");
+  // color palette (user 2026-11-22): the white/grey dialog chrome maps to
+  // the same #a1a395/#898b7e/#626457/#040404 the g* drawings use; #a00
+  // error red has no palette equivalent and stays.
   root.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;" +
-    "background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;" +
+    "background:rgba(4,4,4,0.45);display:flex;align-items:center;justify-content:center;" +
     "z-index:1000;font:14px sans-serif;";
   const panel = document.createElement("div");
-  panel.style.cssText = "background:#e8e8e8;color:#000;border:2px solid #404040;" +
+  panel.style.cssText = "background:#a1a395;color:#040404;border:2px solid #626457;" +
     "min-width:300px;max-width:90%;max-height:90%;overflow:auto;padding:10px;" +
-    "box-shadow:4px 4px 0 rgba(0,0,0,0.5);";
+    "box-shadow:4px 4px 0 rgba(4,4,4,0.5);";
   root.appendChild(panel);
 
   if (def.title) {
     const title = document.createElement("div");
     title.textContent = def.title;
     title.style.cssText = "font-weight:bold;margin-bottom:8px;" +
-      "border-bottom:1px solid #808080;padding-bottom:4px;";
+      "border-bottom:1px solid #898b7e;padding-bottom:4px;";
     panel.appendChild(title);
   }
 
@@ -507,7 +519,7 @@ function dlgRender(a) {
   for (const item of def.items) {
     if (item.type === "separator") {
       const hr = document.createElement("hr");
-      hr.style.cssText = "border:none;border-top:1px solid #808080;margin:2px 0;";
+      hr.style.cssText = "border:none;border-top:1px solid #898b7e;margin:2px 0;";
       itemsEl.appendChild(hr);
       continue;
     }
@@ -526,7 +538,7 @@ function dlgRender(a) {
         div.textContent = item.value != null ? String(item.value) : "";
         div.style.textAlign = ["left", "right", "center"][item.align] || "left";
       }
-      if (item.lineBelow) div.style.borderBottom = "1px solid #808080";
+      if (item.lineBelow) div.style.borderBottom = "1px solid #898b7e";
       itemsEl.appendChild(div);
       continue;
     }
@@ -546,6 +558,7 @@ function dlgRender(a) {
         sel.appendChild(opt);
       });
       sel.addEventListener("change", () => { item.index = sel.selectedIndex + 1; });
+      sel.style.cssText = DLG_CTL;
       item.inputEl = sel;
       row.appendChild(p);
       row.appendChild(sel);
@@ -563,7 +576,7 @@ function dlgRender(a) {
       inp.type = "text";
       inp.value = item.value;
       if (item.len != null) inp.maxLength = item.len;
-      inp.style.flex = "1";
+      inp.style.cssText = "flex:1;" + DLG_CTL;
       item.inputEl = inp;
       row.appendChild(p);
       row.appendChild(inp);
@@ -583,6 +596,7 @@ function dlgRender(a) {
       if (!(item.timeFlags & KDTimeWithSeconds)) inp.step = 60;
       inp.min = dlgFormatTime(item.min, item.timeFlags);
       inp.max = dlgFormatTime(item.max, item.timeFlags);
+      inp.style.cssText = DLG_CTL;
       item.inputEl = inp;
       row.appendChild(p);
       row.appendChild(inp);
@@ -610,7 +624,7 @@ function dlgRender(a) {
 
     if (item.type === "file") {
       const fs = document.createElement("fieldset");
-      fs.style.cssText = "margin:0;padding:4px;";
+      fs.style.cssText = "margin:0;padding:4px;border:1px solid #626457;color:#040404;";
       const leg = document.createElement("legend");
       leg.textContent = item.prompt || "File";
       fs.appendChild(leg);
@@ -653,6 +667,7 @@ function dlgRender(a) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = b.text;
+    btn.style.cssText = DLG_CTL + "font:inherit;cursor:pointer;padding:2px 10px;";
     btn.addEventListener("click", () => dlgPress(b));
     btnRow.appendChild(btn);
   }

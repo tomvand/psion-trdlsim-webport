@@ -9,16 +9,17 @@
  *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
  *   translated, not copied.
  * All #DEFINEs become const, all GLOBALs become let (zero-init like OPL
- * ALLOC/GLOBAL). console@ -> oplconsole, telephone@ instance -> telephone
+ * ALLOC/GLOBAL). console@ -> oplconsole, telephone@ instance -> opltelephone
  * (see console.js/telephone.js headers). viewpresets%(20) -> Array(21)
  * (1-based slots, VIEW writes num*2+1/num*2+2). ev&(16) -> evNewWords()
  * (1-based words, events.js). TRUE=-1/FALSE=0 (parser stores 1 for
  * dirchange%/pair_asym% - the `%=TRUE` link checks never fire; latent bug
  * kept). SETBACKLIGHTBEHAVIOR/SETAUTOSWITCHOFFBEHAVIOR are EPOC no-ops
- * here (defined below, called like the source). createfailuredevice /
- * createtrainmanager / initialisepanel / demo1 are NOT called yet (their
- * modules are unported - Phase 2b stops after the panel look); comments
- * mark the spots. linkallobjects is async (errors -> await GET).
+ * here (defined below, called like the source). createtrainmanager is
+ * called from PROC TRDLsim (trainmgr2.opp); demo1 (DEMO.OPP) is ported
+ * but armed by startuserinput after TRDLsim returns, because the harness
+ * awaits TRDLsim itself.
+ * linkallobjects is async (errors -> await GET).
  * License: MIT (c) tomvand
  * ========================================================================== */
 
@@ -143,7 +144,9 @@ const SIMERR_CIRCUITLOCKED = 3;
 const SIMERR_ALREADYACTIVE = 4;
 
 // --- GLOBALs (TRDLsim.opp:139-174), zero-init like OPL ---
-let f_lasttime = 0, f_cycles = 0, delta = 0;
+// f_lastms: timestamp of the previous framerate() call (null = none yet) -
+// js/framerate.js measures the frame gap instead of averaging f_cycles.
+let f_lasttime = 0, f_cycles = 0, delta = 0, f_lastms = null;
 let sigsperframe = 0;
 let circuitlist = null, junctionlist = null, activejnlist = null;
 let trainlist = null, cur_train = 0;
@@ -161,7 +164,7 @@ let console_window = 0, oplconsole = null;
 let console_message_window = 0;
 let clock_window = 0, telephone_window = 0;
 let score_window = 0;
-let telephone = null;             // s_telephone instance (global telephone@)
+let opltelephone = null;          // s_telephone instance (global telephone@)
 let fRoute = "", PanelDir = "";
 let time = 0, timerate = 0, flashtimer = 0;
 let dayofwk = 0;
@@ -410,21 +413,28 @@ async function TRDLsim() {
   failuredevice = createfailuredevice();        // failure.opp
   scoredevice = createscore();
 
-  // trainmanager@=createtrainmanager:   - trainmgr2.opp unported (Phase 2b)
+  trainmanager = createtrainmanager();    // trainmgr2.opp
 
   timerate = 2.0;
   time = 16 * 3600.0 + 54 * 60.0;
   dayofwk = 1; // 1 monday, 2 tuesday ... 7 sunday, 8 special
 
   panel_window = gCREATE(0, 0, 640, 240, 1, 1);
+  // color palette (user spec, vibe/todo.md 2026-11-20): the panel is the
+  // game canvas - paint it #040404 so the dark-background color rasters
+  // blend in. bgcolor too: the SIZE resize in openpanel grows the canvas
+  // and re-fills the new area from bgcolor.
+  gCOLORBACKGROUND(0x04, 0x04, 0x04);
+  gCOLOR(0x04, 0x04, 0x04);
+  gAT(0, 0);
+  gFILL(SCREEN_W, SCREEN_H);
   await openpanel();
   viewx = 0;
   viewy = 0;
 
   await initialiseconsole();
 
-  // initialisepanel:  - init.ttb -> setroute unported (Phase 2b);
-  //                   ported in parser.js, call it once routeserver lands.
+  await initialisepanel();      // init.ttb -> setroute (routeserver.opp)
 
   SETBACKLIGHTBEHAVIOR(1);
   SETAUTOSWITCHOFFBEHAVIOR(0);
@@ -447,7 +457,11 @@ function clock() {
   txt = FIX$(timerate, 1, 3) + "x ";
 
   if (dayofwk < 8) {
-    txt += UPPER$(DAYNAME$(dayofwk)) + " ";
+    // DIVERGENCE: the real game used the Dutch locale's 2-letter day
+    // abbreviations (MA DI WO DO VR ZA ZO) in a 3-char field; DAYNAME$ is
+    // English 3-letter (Mon..Sun), so take the first 2 letters + space to
+    // keep the fixed 3-char width.
+    txt += UPPER$(LEFT$(DAYNAME$(dayofwk), 2)) + " ";
   } else {
     txt += "   ";
   }
@@ -511,8 +525,7 @@ async function userinput() {
       }
     } else if (ev[1] === 0x408 && ev[3] === telephone_window && ev[4] === 0) {
       // Pointer down in telephone window
-      // telephone:  - telephone.opp unported (global `telephone` is the
-      // struct instance, the PROC comes with its module).
+      await telephone();
     }
 
     await IOWAITSTAT();
@@ -540,7 +553,16 @@ async function startuserinput() {
   try {
     await demo1();
   } catch (e) {
-    console.error("input pump stopped:", e);   // bad frame iteration or input
+    // Not in the source: an error escaping demo1 used to stop the frame loop
+    // with nothing on screen (user bug 2026-11-19, "froze without message").
+    // Keep the devtools copy and put it on screen, so the next occurrence can
+    // be reported verbatim instead of guessed at.
+    console.error("input pump stopped:", e);
+    try {
+      printmessage("!FRAME ERROR: " + ((e && e.message) || e));
+    } catch (e2) {
+      console.error("error reporting failed:", e2);
+    }
   }
 }
 

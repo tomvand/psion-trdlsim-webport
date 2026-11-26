@@ -17,9 +17,9 @@
  * VAL throws on non-numeric args -> caught by ONERR (same as OPL).
  * ttpath$(32,255) -> Array(33) (1-based). INCLUDE handles nested .sub via
  * mainfile (one level only, as OPL). v01 SIZE keeps the source's LEN-8
- * quirk (dead path: only pre-v0.2 panels). initialisepanel is ported but
- * NOT called from TRDLsim yet (init.ttb -> setroute unported); it leaks
- * the file handle like the OPL source (listed as a latent bug).
+ * quirk (dead path: only pre-v0.2 panels). initialisepanel runs init.ttb
+ * via processmessage once routeserver landed (called from TRDLsim); it
+ * leaks the file handle like the OPL source (listed as a latent bug).
  * License: MIT (c) tomvand
  * ========================================================================== */
 

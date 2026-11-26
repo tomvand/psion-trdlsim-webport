@@ -1,6 +1,8 @@
 /* ============================================================================
  * TRDLsim webport - js/runtime/fs.js
  *
+ * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+ *
  * Virtual filesystem over the embedded panel data (js/generated/panelfs.js:
  * EMBEDDED_FS with REAL-CASE keys, EMBEDDED_DIRS with every directory of
  * PANEL/ - the explicit dir list matters: DenHaagOud/Timetable/Empty and
@@ -8,9 +10,11 @@
  * the game's DIR$ call), FS_ROOT = "programmas\trdlsim" (the part of every
  * game path after the drive letter).
  *
- * Semantics pinned from OpoLua (core/src/opl.lua IOOPEN/IOREAD/IOCLOSE/
- * EXIST, runtime.lua Runtime:dir/ls, defaultiohandler.lua fsop,
- * init.lua oplpath):
+ * Semantics pinned from OpoLua
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+ *   translated, not copied (core/src/opl.lua IOOPEN/IOREAD/IOCLOSE/
+ *   EXIST, runtime.lua Runtime:dir/ls, defaultiohandler.lua fsop,
+ *   init.lua oplpath):
  *
  *   - Paths are case-insensitive with `\` separators; drive letters are
  *     stripped, then FS_ROOT (case-insensitive), leaving a key relative to
@@ -83,6 +87,7 @@
  *     value, exactly like an untouched OPL buffer).
  *   - `DIR$(p)`, `EXIST(p)` map 1:1; there is no IOWRITE/IOSEEK in the
  *     game sources.
+ * License: MIT (c) tomvand
  * ========================================================================== */
 
 // lowercase key -> real-case key (DIR$/display need the real case back)
