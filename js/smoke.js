@@ -154,10 +154,33 @@ globalThis.__spikeDone = (async () => {
     chk("onerrCatch", [caught, jumped, oplErr, oplOnerr === null].join(","), "true,true,-33,true");
     try { STOP(); chk("STOP", "no throw", "OplStop"); } catch (e) { chk("STOP", e instanceof OplStop, true); }
 
-    // async builtin (silent where there is no audio)
+    // async builtin (silent where there is no audio). BEEP arg1 is duration
+    // in 1/32 s units, arg2 is pitch (OpoLua ops.Beep): BEEP(5,10) waits
+    // 5/32 s = 156 ms and would be 46.5 kHz (ultrasonic -> no tone here).
     const tBeep = evPerfNow();
     await BEEP(5, 10);
-    ge("BEEP waited", Math.round(evPerfNow() - tBeep), 8);
+    ge("BEEP waited", Math.round(evPerfNow() - tBeep), 150);
+
+    // BEL (CHR$(7)) in PRINT: stripped from the logged text, one tone per
+    // BEL scheduled by oplTone (spied - no audio in the harness).
+    {
+      const origTone = oplTone;
+      const origLog = console.log;
+      const belTones = [];
+      const belLogs = [];
+      oplTone = (f, ms) => { belTones.push(f + "/" + ms); };
+      console.log = s => { belLogs.push(s); };
+      try {
+        PRINT("A" + CHR$(7) + "B");
+        PRINT(CHR$(7) + CHR$(7));
+      } finally {
+        console.log = origLog;
+      }
+      await new Promise(r => setTimeout(r, 200));   // 2nd BEL staggers 150 ms
+      oplTone = origTone;
+      chk("PRINT strips BEL", belLogs.join("|"), "AB|");
+      chk("PRINT BEL tones", belTones.join(","), "1000/100,1000/100,1000/100");
+    }
 
     // ------------------------------------------------------------- graphics
     const win = gCREATE(10, 20, 240, 70, true, 0);
@@ -2161,8 +2184,8 @@ globalThis.__spikeDone = (async () => {
     gIPRINT("");
 
     // ------------------------- telephone.opp: menu/answer/call/edit/setline
-    // BEEP/PAUSE stubbed (ring cadence = 1000ms + 1500ms per iteration of
-    // real time) and gIPRINT/gPRINTB spied for the miss / CALLS WAITING
+    // BEEP/PAUSE stubbed (ring cadence = BEEP 20/32 s = 625ms + PAUSE 30 =
+    // 1500ms per iteration of real time) and gIPRINT/gPRINTB spied for the miss / CALLS WAITING
     // paths. waitForDlg polls with a macrotask so every await chain in the
     // ported procs can drain between dialog transitions.
     {
