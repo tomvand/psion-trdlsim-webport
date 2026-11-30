@@ -82,9 +82,16 @@ const PAL_MODERN = {
 const PAL_FAITHFUL = {
   white: [255, 255, 255],
   lightGrey: [170, 170, 170],
-  darkGrey: [85, 85, 85],
+  // tomvand 2026-11-28: ALL faithful dark greys are #888888, a deliberate
+  // deviation from the sources (CONSOLE.OPP:325's 64,64,64 weak ink, the
+  // 85,85,85 level baked into the grayscale MBM PNGs, and the palette's
+  // own darkGrey): on the real LCD (different gamma) black and dark grey
+  // were clearly distinct on white, while here 85/64 read too close to
+  // black - and the grey carries meaning (weak "~" messages, track
+  // detail). Assets are regenerated to match (85 -> 136).
+  darkGrey: [136, 136, 136],
   black: [0, 0, 0],
-  weak: [64, 64, 64],          // CONSOLE.OPP:325's own grey (kept literal)
+  weak: [136, 136, 136],        // was 64,64,64 per CONSOLE.OPP:325 (see above)
   rasterBg: [255, 255, 255],   // grayscale rasters have white backgrounds
   screen: "rgb(255,255,255)",
 };
