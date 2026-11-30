@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Build the self-contained browser game.
 
-    python3 build.py            -> index.html (works from file:// and GitHub Pages)
+    python3 build.py            -> dist/index.html (works from file:// and
+                                    GitHub Pages; dist/ is the publish root)
 
-Produces:
-  js/generated/assets.js   base64 data-URIs of assets/color + assets/external
-                           PNGs, plus font width CSVs
-  js/generated/panelfs.js  virtual filesystem map of the panel text files
-  index.html               HTML shell + every JS file concatenated (one <script>,
-                           classic scripts, no bundler) in MANIFEST order.
+Produces (everything generated goes to dist/, tomvand 2026-11-28):
+  dist/js/generated/assets.js   base64 data-URIs of assets/color + assets/external
+                                PNGs, plus font width CSVs
+  dist/js/generated/panelfs.js  virtual filesystem map of the panel text files
+  dist/index.html               HTML shell + every JS file concatenated (one
+                                <script>, classic scripts, no bundler) in
+                                MANIFEST order.
 
 The JS files keep OPL module boundaries (one .js per #INCLUDE'd .opp/.oph);
 the manifest tail is extended as modules are ported (Phase 2+).
@@ -25,7 +27,8 @@ License: MIT (c) tomvand
 import base64, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-GEN = ROOT / "js" / "generated"
+DIST = ROOT / "dist"                            # publish root (everything generated)
+GEN = DIST / "js" / "generated"
 EXT = ROOT / "assets" / "external"          # third-party bitmaps (see its LICENSE)
 
 # ---------------------------------------------------------------------------
@@ -154,8 +157,8 @@ def write_panelfs_js():
 # and does not matter for classic scripts - function declarations hoist).
 # ---------------------------------------------------------------------------
 MANIFEST = [
-    "js/generated/assets.js",
-    "js/generated/panelfs.js",
+    "dist/js/generated/assets.js",           # build.py output (GEN)
+    "dist/js/generated/panelfs.js",          # build.py output (GEN)
     "js/runtime/opl.js",
     "js/runtime/gfx.js",
     "js/runtime/events.js",
@@ -187,8 +190,8 @@ MANIFEST = [
 
 # The page footer (introduction placeholder + external dependency list) and
 # the embedded copy of assets/external/LICENSE are part of the published
-# artefact: index.html is the only thing that ships on GitHub Pages, so the
-# provenance notice has to travel inside it.
+# artefact: dist/index.html is the only thing that ships on GitHub Pages, so
+# the provenance notice has to travel inside it.
 HTML = """<!DOCTYPE html>
 <html lang="nl">
 <head>
@@ -285,12 +288,12 @@ def main():
         sys.exit(1)
     ext_license = (EXT / "LICENSE").read_text(encoding="utf-8").rstrip("\n")
     page = HTML % (ext_license, "\n\n".join(chunks))
-    (ROOT / "index.html").write_text(page, encoding="utf-8")
-    out = (ROOT / "index.html").stat().st_size
+    (DIST / "index.html").write_text(page, encoding="utf-8")
+    out = (DIST / "index.html").stat().st_size
     print("panelfs: %d files, %d dirs, %d bytes raw" % (nfiles, ndirs, nbytes))
     print("manifest: %d of %d files" % (len(MANIFEST), len(MANIFEST)))
     print("external LICENSE: %d chars embedded" % len(ext_license))
-    print("index.html: %d bytes" % out)
+    print("dist/index.html: %d bytes" % out)
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,47 @@
+# Builds the game (python3 build.py -> dist/) and deploys dist/ to GitHub
+# Pages. dist/ is a build artifact (gitignored): Pages serves only what this
+# workflow uploads, per the publishing shape (AGENTS.md rule 5 - only the
+# packed dist/index.html ships, nothing else from the repo).
+# One-time setup: Settings -> Pages -> Source -> "GitHub Actions".
+#
+# Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+# External projects used as-is (official GitHub Actions, MIT licences):
+#   actions/checkout            https://github.com/actions/checkout/blob/main/LICENSE
+#   actions/upload-pages-artifact https://github.com/actions/upload-pages-artifact/blob/main/LICENSE
+#   actions/deploy-pages        https://github.com/actions/deploy-pages/blob/main/LICENSE
+# License: MIT (c) tomvand
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: python3 build.py
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
