@@ -16,22 +16,28 @@ License: MIT (c) tomvand (provisional) for the port and for the original
 TRDLsim game sources, panel data and artwork.
 -->
 <style>
-html,body{margin:0;padding:0;background:#404040;}
+/* Page chrome is ONE theme in every state - initial panel chooser, modern
+   and faithful alike (tomvand 2026-11-28). The fill is #63635e: the
+   colour #b0b0a8 showed as under the dialogs' old 45% black scrim -
+   tomvand preferred that darker look, so it became the permanent
+   background and the scrim was removed (dialogs.js). The background
+   lives on body only - html must stay transparent: a root background
+   paints the viewport canvas itself and then body's fill no longer
+   propagates, leaving html/body different colours. With html
+   transparent the body fill IS the canvas, so both always match. The
+   body.faithful class is still toggled by applyPortVariant as a hook if
+   per-mode chrome is wanted again later. */
+html{margin:0;padding:0;}
+body{margin:0;padding:0;background:#63635e;}
 #screen{display:block;width:min(1280px,100%);height:auto;image-rendering:pixelated;margin:24px auto;}
 #page{width:min(1280px,100%);margin:0 auto;padding:0 8px 48px;box-sizing:border-box;
- font:14px/1.55 Arial,Helvetica,sans-serif;color:#c8cabd;}
-#page a{color:#e8ead9;}
-#page h2{font-size:15px;color:#e8ead9;margin:28px 0 8px;}
+ font:14px/1.55 Arial,Helvetica,sans-serif;color:#101010;}
+#page a{color:#000000;}
+#page h2{font-size:15px;color:#000000;margin:28px 0 8px;}
 #page ul{margin:0;padding-left:20px;}
 #page li{margin:6px 0;}
-#page code{font-family:monospace;font-size:13px;color:#e8ead9;}
-#intro-placeholder{border:1px dashed #626457;padding:10px 12px;margin:0 0 4px;color:#898b7e;}
-/* Faithful variant (panel chooser, vibe/todo.md 2026-11-28): the page
-   chrome turns EPOC-ish light grey once the game runs in faithful mode. */
-body.faithful{background:#b0b0a8;}
-body.faithful #page{color:#101010;}
-body.faithful #page a,body.faithful #page h2,body.faithful #page code{color:#000000;}
-body.faithful #intro-placeholder{border-color:#000000;color:#303030;}
+#page code{font-family:monospace;font-size:13px;color:#000000;}
+#intro-placeholder{border:1px dashed #000000;padding:10px 12px;margin:0 0 4px;color:#303030;}
 </style>
 </head>
 <body>
@@ -2469,7 +2475,7 @@ const KDTime24Hour = 8;
 // choice and is exempt from faithful chrome (vibe/todo.md 2026-11-28).
 // Only referenced from dlgRender, so the headless harness never sees them
 // except the DLG_CTL defined-ness assert in the DOM smoke block.
-let DLG_CTL, DLG_SCRIM, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
+let DLG_CTL, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
     DLG_LINE, DLG_FILESET, DLG_MSG;
 
 function dlgHex(rgb) {
@@ -2482,7 +2488,6 @@ function dlgApplyVariant() {
         rgbaBlack = "rgba(" + PAL.black.join(",") + ",";
   DLG_CTL = "background:" + white + ";color:" + black +
             ";border:1px solid " + dark + ";";
-  DLG_SCRIM = "background:" + rgbaBlack + "0.45);";
   DLG_PANEL = "background:" + white + ";color:" + black +
               ";border:2px solid " + dark + ";";
   DLG_SHADOW = "box-shadow:4px 4px 0 " + rgbaBlack + "0.5);";
@@ -2937,8 +2942,11 @@ function dlgRender(a) {
   // chrome colors are PAL-derived (dlgApplyVariant above) so the faithful
   // variant turns the DOM dialogs EPOC white/black too (user 2026-11-28);
   // #a00 error red stays modern-only - faithful prints messages black.
+  // No darkening scrim behind dialogs (tomvand 2026-11-28): he preferred
+  // the page as it looked dimmed by the old scrim, so the page fill was
+  // set to that composite colour (build.py #63635e) instead and the root
+  // stays transparent - the page/canvas shows through unchanged.
   root.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;" +
-    DLG_SCRIM +
     "display:flex;align-items:center;justify-content:center;" +
     "z-index:1000;font:14px sans-serif;";
   const panel = document.createElement("div");
@@ -8096,7 +8104,9 @@ async function TRDLsim() {
 // 2 = Faithful. Swaps the PAL palette + DOM dialog chrome
 // (dlgApplyVariant), reloads the five game bitmaps from the matching
 // asset flavour, refills the panel canvas with the variant's bg, and
-// toggles body.faithful for the page text. Everything before the choice
+// marks body.faithful (the page chrome itself is faithful-themed in
+// EVERY state now - tomvand 2026-11-28, build.py CSS; the class is
+// kept as a hook for per-mode chrome). Everything before the choice
 // (title, the chooser dialog itself) stays modern; no switching during
 // play - later dialogs just read PAL.
 function applyPortVariant(idx) {

@@ -449,7 +449,9 @@ async function TRDLsim() {
 // 2 = Faithful. Swaps the PAL palette + DOM dialog chrome
 // (dlgApplyVariant), reloads the five game bitmaps from the matching
 // asset flavour, refills the panel canvas with the variant's bg, and
-// toggles body.faithful for the page text. Everything before the choice
+// marks body.faithful (the page chrome itself is faithful-themed in
+// EVERY state now - tomvand 2026-11-28, build.py CSS; the class is
+// kept as a hook for per-mode chrome). Everything before the choice
 // (title, the chooser dialog itself) stays modern; no switching during
 // play - later dialogs just read PAL.
 function applyPortVariant(idx) {

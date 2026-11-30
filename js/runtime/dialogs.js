@@ -57,7 +57,7 @@ const KDTime24Hour = 8;
 // choice and is exempt from faithful chrome (vibe/todo.md 2026-11-28).
 // Only referenced from dlgRender, so the headless harness never sees them
 // except the DLG_CTL defined-ness assert in the DOM smoke block.
-let DLG_CTL, DLG_SCRIM, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
+let DLG_CTL, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
     DLG_LINE, DLG_FILESET, DLG_MSG;
 
 function dlgHex(rgb) {
@@ -70,7 +70,6 @@ function dlgApplyVariant() {
         rgbaBlack = "rgba(" + PAL.black.join(",") + ",";
   DLG_CTL = "background:" + white + ";color:" + black +
             ";border:1px solid " + dark + ";";
-  DLG_SCRIM = "background:" + rgbaBlack + "0.45);";
   DLG_PANEL = "background:" + white + ";color:" + black +
               ";border:2px solid " + dark + ";";
   DLG_SHADOW = "box-shadow:4px 4px 0 " + rgbaBlack + "0.5);";
@@ -525,8 +524,11 @@ function dlgRender(a) {
   // chrome colors are PAL-derived (dlgApplyVariant above) so the faithful
   // variant turns the DOM dialogs EPOC white/black too (user 2026-11-28);
   // #a00 error red stays modern-only - faithful prints messages black.
+  // No darkening scrim behind dialogs (tomvand 2026-11-28): he preferred
+  // the page as it looked dimmed by the old scrim, so the page fill was
+  // set to that composite colour (build.py #63635e) instead and the root
+  // stays transparent - the page/canvas shows through unchanged.
   root.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;" +
-    DLG_SCRIM +
     "display:flex;align-items:center;justify-content:center;" +
     "z-index:1000;font:14px sans-serif;";
   const panel = document.createElement("div");
