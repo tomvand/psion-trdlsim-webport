@@ -404,11 +404,9 @@ async function TRDLsim() {
   ttblist = createlist();
   dirlocklist = createlist();
   stocklist = createlist();
-  bmp_element = gLOADBIT(BMP_ELEMENT_PATH, 0);
-  bmp_junction = gLOADBIT(BMP_JUNCTION_PATH, 0);
-  bmp_text4x8 = gLOADBIT(BMP_TEXT4x8_PATH, 0);
-  bmp_symbol = gLOADBIT(BMP_SYMBOL_PATH, 0);
-  bmp_signal = gLOADBIT(BMP_SIGNAL_PATH, 0);
+  // bitmap loads moved to applyPortVariant (faithful/modern switch, user
+  // 2026-11-28): the panel chooser picks the variant after dialog 1, so
+  // the MBM PNGs load there in either the modern or the "_f" flavour.
 
   failuredevice = createfailuredevice();        // failure.opp
   scoredevice = createscore();
@@ -420,12 +418,13 @@ async function TRDLsim() {
   dayofwk = 1; // 1 monday, 2 tuesday ... 7 sunday, 8 special
 
   panel_window = gCREATE(0, 0, 640, 240, 1, 1);
-  // color palette (user spec, vibe/todo.md 2026-11-20): the panel is the
-  // game canvas - paint it #040404 so the dark-background color rasters
-  // blend in. bgcolor too: the SIZE resize in openpanel grows the canvas
-  // and re-fills the new area from bgcolor.
-  gCOLORBACKGROUND(0x04, 0x04, 0x04);
-  gCOLOR(0x04, 0x04, 0x04);
+  // game canvas bg = PAL.rasterBg (modern default #040404, faithful
+  // white - user 2026-11-28): the color rasters blend into the dark
+  // bg, the grayscale ones into white. bgcolor too: the SIZE resize in
+  // openpanel grows the canvas and re-fills the new area from bgcolor;
+  // applyPortVariant re-fills both with the chosen variant's color.
+  gCOLORBACKGROUND(...PAL.rasterBg);
+  gCOLOR(...PAL.rasterBg);
   gAT(0, 0);
   gFILL(SCREEN_W, SCREEN_H);
   await openpanel();
@@ -442,6 +441,37 @@ async function TRDLsim() {
   // demo1:  - DEMO.OPP is ported (js/demo.js) but started by
   // startuserinput() after TRDLsim() returns: the harness awaits TRDLsim
   // itself, while OPL falls straight into the never-returning demo1 loop.
+}
+
+// applyPortVariant(idx): faithful/modern runtime switch (user spec
+// 2026-11-28, vibe/todo.md). The panel chooser (openpanel, parser.js)
+// calls this once after its dialog closes: idx 1 = Modern (default),
+// 2 = Faithful. Swaps the PAL palette + DOM dialog chrome
+// (dlgApplyVariant), reloads the five game bitmaps from the matching
+// asset flavour, refills the panel canvas with the variant's bg, and
+// toggles body.faithful for the page text. Everything before the choice
+// (title, the chooser dialog itself) stays modern; no switching during
+// play - later dialogs just read PAL.
+function applyPortVariant(idx) {
+  const faithful = idx === 2;
+  setPortVariant(faithful ? "faithful" : "modern");
+  dlgApplyVariant();
+  // gLOADBIT resolves the MBM device paths to their basenames; the
+  // faithful set lives under "<base>_f" keys (build.py PNG_ASSETS).
+  const load = (base, path) => gLOADBIT(faithful ? base + "_f" : path, 0);
+  bmp_element = load("element", BMP_ELEMENT_PATH);
+  bmp_junction = load("junction", BMP_JUNCTION_PATH);
+  bmp_text4x8 = load("text4x8", BMP_TEXT4x8_PATH);
+  bmp_symbol = load("symbol", BMP_SYMBOL_PATH);
+  bmp_signal = load("signal", BMP_SIGNAL_PATH);
+  gUSE(panel_window);
+  gCOLORBACKGROUND(...PAL.rasterBg);
+  gCOLOR(...PAL.rasterBg);
+  gAT(0, 0);
+  gFILL(gWIDTH(), gHEIGHT());
+  if (typeof document !== "undefined" && document.body) {
+    document.body.className = faithful ? "faithful" : "";
+  }
 }
 
 // PROC clock (TRDLsim.opp:590-627): repaint the status window - timerate,

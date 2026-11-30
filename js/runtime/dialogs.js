@@ -47,12 +47,44 @@ const KDTimeDuration = 2;
 const KDTimeNoHours = 4;
 const KDTime24Hour = 8;
 
-// DOM control chrome for dlgRender (color palette, user 2026-11-22): the
-// native white/grey of <select>/<input>/<button> maps onto the same
-// #a1a395 panel ink / #040404 text / #626457 border the g* drawings use.
-// Only referenced from dlgRender, so the headless harness never sees it -
-// the DOM smoke block asserts it is defined.
-const DLG_CTL = "background:#a1a395;color:#040404;border:1px solid #626457;";
+// DOM dialog chrome (color palette, user 2026-11-22; faithful variant,
+// tomvand 2026-11-28): the native white/grey of <select>/<input>/<button>
+// maps onto the same window ink/bg/border the g* drawings use - derived
+// from PAL (gfx.js) so the faithful variant turns the DOM dialogs EPOC
+// white/black too. dlgApplyVariant() rebuilds the strings when the panel
+// chooser picks a variant (applyPortVariant, trdlsim.js); until then they
+// hold the modern defaults - the panel chooser itself renders before any
+// choice and is exempt from faithful chrome (vibe/todo.md 2026-11-28).
+// Only referenced from dlgRender, so the headless harness never sees them
+// except the DLG_CTL defined-ness assert in the DOM smoke block.
+let DLG_CTL, DLG_SCRIM, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
+    DLG_LINE, DLG_FILESET, DLG_MSG;
+
+function dlgHex(rgb) {
+  return "#" + rgb.map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+function dlgApplyVariant() {
+  const white = dlgHex(PAL.white), black = dlgHex(PAL.black),
+        dark = dlgHex(PAL.darkGrey), light = dlgHex(PAL.lightGrey),
+        rgbaBlack = "rgba(" + PAL.black.join(",") + ",";
+  DLG_CTL = "background:" + white + ";color:" + black +
+            ";border:1px solid " + dark + ";";
+  DLG_SCRIM = "background:" + rgbaBlack + "0.45);";
+  DLG_PANEL = "background:" + white + ";color:" + black +
+              ";border:2px solid " + dark + ";";
+  DLG_SHADOW = "box-shadow:4px 4px 0 " + rgbaBlack + "0.5);";
+  DLG_TITLE = "border-bottom:1px solid " + light + ";";
+  DLG_SEP = "border-top:1px solid " + light + ";";
+  DLG_LINE = "1px solid " + light;
+  DLG_FILESET = "margin:0;padding:4px;border:1px solid " + dark +
+                ";color:" + black + ";";
+  // Error text: the port's validation messages; EPOC had no red, so the
+  // faithful variant prints them in black.
+  DLG_MSG = (portVariant === "faithful" ? "color:#000000;" : "color:#a00;") +
+            "min-height:1.2em;margin-bottom:4px;font-size:12px;";
+}
+dlgApplyVariant();
 
 // dlgDialog: dialog under construction (dINIT..DIALOG). dlgActive: running
 // dialog {def, resolve, msg, ...} | null. var (not let) so events.js can
@@ -490,23 +522,24 @@ function dlgCollectFiles(dir, glob) {
 function dlgRender(a) {
   const def = a.def;
   const root = document.createElement("div");
-  // color palette (user 2026-11-22): the white/grey dialog chrome maps to
-  // the same #a1a395/#898b7e/#626457/#040404 the g* drawings use; #a00
-  // error red has no palette equivalent and stays.
+  // chrome colors are PAL-derived (dlgApplyVariant above) so the faithful
+  // variant turns the DOM dialogs EPOC white/black too (user 2026-11-28);
+  // #a00 error red stays modern-only - faithful prints messages black.
   root.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;" +
-    "background:rgba(4,4,4,0.45);display:flex;align-items:center;justify-content:center;" +
+    DLG_SCRIM +
+    "display:flex;align-items:center;justify-content:center;" +
     "z-index:1000;font:14px sans-serif;";
   const panel = document.createElement("div");
-  panel.style.cssText = "background:#a1a395;color:#040404;border:2px solid #626457;" +
+  panel.style.cssText = DLG_PANEL +
     "min-width:300px;max-width:90%;max-height:90%;overflow:auto;padding:10px;" +
-    "box-shadow:4px 4px 0 rgba(4,4,4,0.5);";
+    DLG_SHADOW;
   root.appendChild(panel);
 
   if (def.title) {
     const title = document.createElement("div");
     title.textContent = def.title;
     title.style.cssText = "font-weight:bold;margin-bottom:8px;" +
-      "border-bottom:1px solid #898b7e;padding-bottom:4px;";
+      DLG_TITLE + "padding-bottom:4px;";
     panel.appendChild(title);
   }
 
@@ -519,7 +552,7 @@ function dlgRender(a) {
   for (const item of def.items) {
     if (item.type === "separator") {
       const hr = document.createElement("hr");
-      hr.style.cssText = "border:none;border-top:1px solid #898b7e;margin:2px 0;";
+      hr.style.cssText = "border:none;" + DLG_SEP + "margin:2px 0;";
       itemsEl.appendChild(hr);
       continue;
     }
@@ -538,7 +571,7 @@ function dlgRender(a) {
         div.textContent = item.value != null ? String(item.value) : "";
         div.style.textAlign = ["left", "right", "center"][item.align] || "left";
       }
-      if (item.lineBelow) div.style.borderBottom = "1px solid #898b7e";
+      if (item.lineBelow) div.style.borderBottom = DLG_LINE;
       itemsEl.appendChild(div);
       continue;
     }
@@ -624,7 +657,7 @@ function dlgRender(a) {
 
     if (item.type === "file") {
       const fs = document.createElement("fieldset");
-      fs.style.cssText = "margin:0;padding:4px;border:1px solid #626457;color:#040404;";
+      fs.style.cssText = DLG_FILESET;
       const leg = document.createElement("legend");
       leg.textContent = item.prompt || "File";
       fs.appendChild(leg);
@@ -656,7 +689,7 @@ function dlgRender(a) {
   }
 
   const msgEl = document.createElement("div");
-  msgEl.style.cssText = "color:#a00;min-height:1.2em;margin-bottom:4px;font-size:12px;";
+  msgEl.style.cssText = DLG_MSG;
   a.msgEl = msgEl;
   panel.appendChild(msgEl);
 

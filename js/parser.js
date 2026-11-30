@@ -47,6 +47,12 @@ function getnextargument(str) {
 async function openpanel() {
   let file = "", k;
   let choice = 0;                  // LOCAL choice%
+  // faithful/modern chooser (user spec 2026-11-28): LOCAL variantChoice%
+  // on the panel dialog itself; index 1 = Modern (the default), 2 =
+  // Faithful. Applied once via applyPortVariant after the dialog - the
+  // dialog is plain DOM chrome (exempt from the variant), and the game
+  // locks the choice at panel load.
+  let variantChoice = 1;
   let temp, txt, i;
   const ttpath = new Array(33).fill("");   // ttpath$(32,255), 1-based
   let starttime;
@@ -56,12 +62,15 @@ async function openpanel() {
   file = "D:\\programmas\\TRDLsim\\PANEL\\*.pnl";
   dINIT("Load panel...", 8);
   dFILE(file, v => { file = v; }, "File,Folder,Disk", 8 + 128);
+  dCHOICE(variantChoice, v => { variantChoice = v; }, "Version",
+          "Modern,Faithful");
   dBUTTONS("OK", 13 + 512, "Cancel", -27);
   k = await DIALOG();
 
   if (k === 0) {
     STOP();
   }
+  applyPortVariant(variantChoice);
 
   file = LEFT$(file, LEN(file) - 4);
 

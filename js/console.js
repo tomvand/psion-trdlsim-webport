@@ -357,9 +357,9 @@ function printmessage(msg) {
   // Toon tekst
   if (LEFT$(msg, 1) === "~") {
     // Zwakke boodschap
-    gCOLOR(0x62, 0x64, 0x57);               // dark-grey retint (color palette)
+    gCOLOR(...PAL.weak);                   // "~" weak message (variant palette)
     gPRINT(RIGHT$(msg, LEN(msg) - 1));
-    gCOLOR(0x04, 0x04, 0x04);               // black retint (color palette)
+    gCOLOR(...PAL.black);                  // reset ink (variant palette)
   } else if (LEFT$(msg, 1) === "#") {
     PRINT(CHR$(7));
     gPRINT(RIGHT$(msg, LEN(msg) - 1));

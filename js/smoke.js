@@ -739,10 +739,35 @@ globalThis.__spikeDone = (async () => {
     const fItem = dlgActive.def.items[0];
     fItem.index = 3;                              // Tilburg (paths[2])
     fItem.value = fItem.paths[2];
+    // faithful/modern chooser (user 2026-11-28): Version choice after the
+    // file list, Modern (index 1) default - pick Faithful here so
+    // openpanel's applyPortVariant must swap everything before dialog2.
+    const vItem = dlgActive.def.items[1];
+    chk("phase2b version item", vItem && vItem.type, "choice");
+    chk("phase2b version default", vItem && vItem.index, 1);
+    vItem.index = 2;                              // Faithful
     dlgPress(dlgActive.def.buttons[0]);           // OK -> 13 + writeback
     for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
     chk("phase2b dlg2", dlgActive !== null, true);
     if (dlgActive) {
+      // applyPortVariant ran between dialog1 and dialog2: faithful state
+      // everywhere, then restore Modern - parse and the pixel censuses
+      // below expect the color variant.
+      chk("phase2b faithful variant", portVariant, "faithful");
+      chk("phase2b faithful bitmap",
+          contexts.get(bmp_element).canvas === BITMAPS.get("element_f"), true);
+      chk("phase2b faithful palette", PAL.white.join(","), "255,255,255");
+      chk("phase2b faithful chrome", DLG_CTL.indexOf("#ffffff") >= 0, true);
+      chk("phase2b faithful panel bg",
+          contexts.get(panel_window).bgcolor.join(","), "255,255,255");
+      applyPortVariant(1);                        // back to Modern for the run
+      chk("phase2b modern variant", portVariant, "modern");
+      chk("phase2b modern bitmap",
+          contexts.get(bmp_element).canvas === BITMAPS.get("element"), true);
+      chk("phase2b modern palette", PAL.white.join(","), "161,163,149");
+      chk("phase2b modern chrome", DLG_CTL.indexOf("#a1a395") >= 0, true);
+      chk("phase2b modern panel bg",
+          contexts.get(panel_window).bgcolor.join(","), "4,4,4");
       // timetable choice (1 item), day=Monday, start=11:30 - all defaults
       dlgPress(dlgActive.def.buttons[0]);         // OK
     }

@@ -39,6 +39,8 @@
  *     pixels drawn in the current colour, background pixels transparent.
  *   - New windows/bitmap contexts erase to the window background: white on
  *     EPOC, retinted to #a1a395 by the color palette (user 2026-11-22).
+ *     The faithful/modern variant switch (applyPortVariant, trdlsim.js)
+ *     swaps PAL between the retinted palette and the EPOC white/black one.
  *   - Default/window font: KFontArialNormal15; gFONT 4 -> KFontCourierNormal8
  *     (FontAliases); iprint/busy windows use KFontArialNormal15.
  *   - drawInfoPrint (gIPRINT/BUSY box): winHeight=23, cornerInset=5,
@@ -58,6 +60,39 @@
  * ========================================================================== */
 
 const SCREEN_W = 640, SCREEN_H = 240;   // Series 5 virtual screen (layout math exact)
+
+// ============================================================================
+// Port variant palette (tomvand 2026-11-28, vibe/todo.md): "modern" (default)
+// = the color rasters + retinted greys; "faithful" = the original 4-level
+// EPOC grayscale rasters on a white screen with EPOC ink. Chosen once in the
+// panel chooser (openpanel) via applyPortVariant (trdlsim.js); no switching
+// during play. PAL holds the drawing colours every g* site reads, so the
+// variant is one pointer swap; dialogs.js derives its DOM chrome from PAL.
+// ============================================================================
+let portVariant = "modern";
+const PAL_MODERN = {
+  white: [161, 163, 149],      // #a1a395
+  lightGrey: [137, 139, 126],  // #898b7e
+  darkGrey: [98, 100, 87],     // #626457
+  black: [4, 4, 4],            // #040404
+  weak: [98, 100, 87],         // console "~" messages (retint of 64,64,64)
+  rasterBg: [4, 4, 4],         // panel canvas: blends the color rasters
+  screen: "rgb(4,4,4)",        // flushGraphics fill outside the windows
+};
+const PAL_FAITHFUL = {
+  white: [255, 255, 255],
+  lightGrey: [170, 170, 170],
+  darkGrey: [85, 85, 85],
+  black: [0, 0, 0],
+  weak: [64, 64, 64],          // CONSOLE.OPP:325's own grey (kept literal)
+  rasterBg: [255, 255, 255],   // grayscale rasters have white backgrounds
+  screen: "rgb(255,255,255)",
+};
+let PAL = PAL_MODERN;
+function setPortVariant(v) {
+  portVariant = v === "faithful" ? "faithful" : "modern";
+  PAL = portVariant === "faithful" ? PAL_FAITHFUL : PAL_MODERN;
+}
 
 // ============================================================================
 // Asset loading (ASSET_B64 / COURIER_W / ARIAL_W come from build.py's
@@ -123,16 +158,19 @@ let COURIER8 = null, ARIAL15 = null;    // game fonts
 let ARIAL11 = null, BOLD11 = null, EIKSYM15 = null;   // dialog fonts
 
 async function loadAssets() {
-  const keys = ["element", "junction", "signal", "symbol", "text4x8",
+  const gameKeys = ["element", "junction", "signal", "symbol", "text4x8"];
+  const keys = [...gameKeys, ...gameKeys.map(k => k + "_f"),   // faithful set
     "font_courier8", "font_arial15", "font_arial11", "font_bold11", "font_eiksym15",
     "border_thin", "border_info", "border_20084", "border_20042", "border_20054"];
   const imgs = await Promise.all(keys.map(k => loadImage(ASSET_B64[k])));
-  const [el, jn, sig, sym, t48, fc, fa, fa11, fb11, fek, bt, bi, b84, b42, b54] = imgs;
-  BITMAPS.set("element", copyToCanvas(el));
-  BITMAPS.set("junction", copyToCanvas(jn));
-  BITMAPS.set("signal", copyToCanvas(sig));
-  BITMAPS.set("symbol", copyToCanvas(sym));
-  BITMAPS.set("text4x8", copyToCanvas(t48));
+  const byKey = {};
+  keys.forEach((k, i) => { byKey[k] = imgs[i]; });
+  for (const k of gameKeys) BITMAPS.set(k, copyToCanvas(byKey[k]));
+  for (const k of gameKeys) BITMAPS.set(k + "_f", copyToCanvas(byKey[k + "_f"]));
+  const fc = byKey.font_courier8, fa = byKey.font_arial15, fa11 = byKey.font_arial11,
+        fb11 = byKey.font_bold11, fek = byKey.font_eiksym15,
+        bt = byKey.border_thin, bi = byKey.border_info, b84 = byKey.border_20084,
+        b42 = byKey.border_20042, b54 = byKey.border_20054;
   // metrics = (name, charh, ascent, maxwidth) from assets/external/font_*.json (descent
   // = charh - ascent; FON descent is not exported to the JSON - see gINFO)
   COURIER8 = makeFont("KFontCourierNormal8", 8, 7, 6, COURIER_W, buildFontMask(fc));
@@ -204,10 +242,8 @@ function newContext(x, y, w, h, isWindow) {
     gmode: 0,                 // KgModeSet (OpoLua newGraphicsContext: mode/tmode 0)
     tmode: 0,                 // KtModeSet
     displayMode: 0,           // gCREATE mode bits (gINFO().displayMode)
-    color: [4, 4, 4],           // palette black (color spec, vibe/todo.md)
-    // palette white (user 2026-11-22: overlay/dialog window backgrounds map
-    // White -> #a1a395 like every other white drawing colour)
-    bgcolor: [161, 163, 149],
+    color: [...PAL.black],      // ink: variant palette (see PAL above)
+    bgcolor: [...PAL.white],    // window bg: EPOC white / retinted #a1a395
     pos: { x: 0, y: 0 },
   };
   ctx.c = ctx.canvas.getContext("2d");
@@ -573,7 +609,7 @@ function drawText(text, x, y, mode, xflags) {
   // mask with 'difference' (|dst - white| = NOT dst under the ink only).
   const invert = (mode === 2);
   const paint = (mode === 1) ? bg : fg;
-  const atlas = invert ? tintedAtlas(font, [161, 163, 149]) : tintedAtlas(font, paint);
+  const atlas = invert ? tintedAtlas(font, PAL.white) : tintedAtlas(font, paint);
   const y0 = Math.floor(y);
   let cx = Math.floor(x);
   if (invert) c.c.globalCompositeOperation = "difference";
@@ -707,11 +743,12 @@ function gXBORDER(type, flags, w, h) {
 // Colour helpers (opl.lua darkGrey/lightGrey/black/white - g* colour preset
 // calls used by the dialog engine and gBUTTON).  Retinted to the color
 // palette (user decision, vibe/todo.md 2026-11-20): the EPOC greys read as
-// the browser equivalents below on the dark screen.
-function darkGrey() { gCOLOR(0x62, 0x64, 0x57); }   // 98,100,87
-function lightGrey() { gCOLOR(0x89, 0x8B, 0x7E); }  // 137,139,126
-function black() { gCOLOR(0x04, 0x04, 0x04); }      // 4,4,4
-function white() { gCOLOR(0xA1, 0xA3, 0x95); }      // 161,163,149
+// the browser equivalents below on the dark screen; the faithful variant
+// goes back to the 4-level EPOC greys (PAL_faithful).
+function darkGrey() { gCOLOR(...PAL.darkGrey); }
+function lightGrey() { gCOLOR(...PAL.lightGrey); }
+function black() { gCOLOR(...PAL.black); }
+function white() { gCOLOR(...PAL.white); }
 
 // ============================================================================
 // gBUTTON (opl.lua gBUTTON, Series 5 path only - TRDLsim targets the S5 and
@@ -735,7 +772,7 @@ function gBUTTON(text, type, width, height, state, bmpId, maskId, layout) {
     descent = m.descent;
     lineh = m.charh;
   }
-  gCOLORBACKGROUND(0xA1, 0xA3, 0x95);       // white retinted (color palette)
+  gCOLORBACKGROUND(...PAL.white);           // window bg (variant palette)
   lightGrey();                       // S5 button face colour (0x80 range)
   if (state === 0) {
     gXBORDER(2, 0x84, width, height);
@@ -877,11 +914,11 @@ function drawInfoPrint(winId, text, corner) {
   else if (corner === 2) { x = SCREEN_W - w - cornerInset; y = cornerInset; }
   else { x = SCREEN_W - w - cornerInset; y = SCREEN_H - winHeight - cornerInset; }
   gSETWIN(x, y, w, winHeight);
-  gCOLOR(0x04, 0x04, 0x04);                 // black retinted (color palette)
+  gCOLOR(...PAL.black);                    // box fill (variant palette)
   gAT(0, 0);
-  gFILL(w, winHeight);                    // black box
+  gFILL(w, winHeight);                    // filled box
   gXBORDER(2, 0x94);                      // rounded frame pattern
-  gCOLOR(0xA1, 0xA3, 0x95);               // white retinted (color palette)
+  gCOLOR(...PAL.white);                    // text ink (variant palette)
   gAT(inset, 4 + win.font.ascent);        // texty=4, baseline = 4 + ascent
   gPRINTCLIP(text, actualTextWidth);
   cur = prevCur;
@@ -943,7 +980,7 @@ function BUSY(text, corner, delay) {
 function flushGraphics() {
   const scr = document.getElementById("screen").getContext("2d");
   scr.imageSmoothingEnabled = false;
-  scr.fillStyle = "rgb(4,4,4)";            // dark screen bg (color palette)
+  scr.fillStyle = PAL.screen;              // screen bg (variant palette)
   scr.fillRect(0, 0, SCREEN_W, SCREEN_H);
   const curVisible = cursorVisibleNow();
   for (const win of zorder) {
