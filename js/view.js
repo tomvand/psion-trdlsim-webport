@@ -9,7 +9,9 @@
  *   translated, not copied.
  * scrollpanel keeps the visible SCREEN_Wx(SCREEN_H-4-CONSOLE_HEIGHT*8)
  * slice inside the panel (640x188 on the fixed Series 5 screen; the Modern
- * viewport grows it with the canvas - gfx.js setViewportSize): gSETWIN
+ * viewport grows it with the canvas - gfx.js setViewportSize; Faithful
+ * runs the original VIEW.OPP clamps verbatim, Modern centres a panel
+ * shorter than the slice in it): gSETWIN
  * -viewx,-viewy on panel_window, the berth windows follow via
  * gSETWIN gORIGINX-dx,gORIGINY-dy (their positions stay panel-relative,
  * see signal.js where they are created as coord-view). Like the original,
@@ -25,28 +27,48 @@ function scrollpanel(x, y) {
   dx = x;
   dy = y;
 
-  // Check dat view in beeld blijft (visible slice = the virtual screen;
-  // the console strip below it is not part of the slice). A panel not
-  // bigger than the slice pins that axis at 0: the Modern viewport can
-  // outgrow the panel (Tilburg is 1676x200), where the plain right/bottom
-  // clamp would compute a negative view and slide the panel off-screen.
-  const visW = SCREEN_W;
-  const visH = SCREEN_H - 4 - CONSOLE_HEIGHT * 8;   // 236-CH*8 at 240px
-  if (viewx + dx < 0) {
-    dx = -viewx;
-  }
-  if (viewy + dy < 0) {
-    dy = -viewy;
-  }
-  if (gWIDTH() <= visW) {
-    dx = -viewx;
-  } else if (viewx + visW + dx > gWIDTH()) {
-    dx = gWIDTH() - viewx - visW;
-  }
-  if (gHEIGHT() <= visH) {
-    dy = -viewy;
-  } else if (viewy + visH + dy > gHEIGHT()) {
-    dy = gHEIGHT() - viewy - visH;
+  // Check dat view in beeld blijft. Faithful runs the original VIEW.OPP
+  // clamps verbatim - literals and sequential order - so its behaviour
+  // is unchanged (the bottom/right clamp may push the view negative for
+  // a panel smaller than the slice, exactly like the original; user
+  // 2026-12-01). Modern uses allowed view ranges instead: the visible
+  // slice is SCREEN_W x (SCREEN_H-4-CONSOLE_HEIGHT*8) - the console
+  // strip below it is not part of the slice - and a panel that does not
+  // fill the slice gets centred on it vertically (user 2026-12-01; the
+  // plain clamp would slide it off-screen. Centre in the SLICE, not the
+  // raw canvas: the console strip would otherwise overlap a near-filling
+  // panel). The centre offset is a negative viewy, so berths (created
+  // coord-view in signal.js) follow via the normal move loop;
+  // horizontally the panel stays pinned left.
+  if (!dynamicViewport) {
+    if (viewx + dx < 0) {
+      dx = -viewx;
+    }
+    if (viewy + dy < 0) {
+      dy = -viewy;
+    }
+    if (viewx + 640 + dx > gWIDTH()) {
+      dx = gWIDTH() - viewx - 640;
+    }
+    if (viewy + (236 - CONSOLE_HEIGHT * 8) + dy > gHEIGHT()) {
+      dy = gHEIGHT() - viewy - (236 - CONSOLE_HEIGHT * 8);
+    }
+  } else {
+    const visW = SCREEN_W;
+    const visH = SCREEN_H - 4 - CONSOLE_HEIGHT * 8;   // 236-CH*8 at 240px
+    const minX = 0;
+    const maxX = Math.max(0, gWIDTH() - visW);
+    const centred = gHEIGHT() <= visH;
+    const minY = centred ? -Math.floor((visH - gHEIGHT()) / 2) : 0;
+    const maxY = centred ? minY : gHEIGHT() - visH;
+    let nx = viewx + dx;
+    let ny = viewy + dy;
+    if (nx < minX) nx = minX;
+    else if (nx > maxX) nx = maxX;
+    if (ny < minY) ny = minY;
+    else if (ny > maxY) ny = maxY;
+    dx = nx - viewx;
+    dy = ny - viewy;
   }
 
   if (dx === 0 && dy === 0) {

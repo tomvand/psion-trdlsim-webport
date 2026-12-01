@@ -430,6 +430,15 @@ async function TRDLsim() {
   await openpanel();
   viewx = 0;
   viewy = 0;
+  // TRDLsim.opp:212-214 opens the panel with view (0,0) and no snap;
+  // Faithful keeps that verbatim, but Modern's short panels would start
+  // top-aligned and jump on the first drag - so nudge the view through
+  // scrollpanel right after init (user 2026-12-01). Berths do not exist
+  // yet (created on demand in showberth/showberthname), so only the
+  // panel window moves.
+  if (dynamicViewport) {
+    scrollpanel(0, 0);
+  }
 
   await initialiseconsole();
 

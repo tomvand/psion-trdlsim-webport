@@ -855,22 +855,54 @@ globalThis.__spikeDone = (async () => {
     chk("vp console msg", contexts.get(console_message_window).y,
         450 - 1 - CONSOLE_HEIGHT * 8);
     // Tilburg panel 1676x200: at 450px tall the visible slice (398) is
-    // taller than the panel - the bottom clamp pins viewy at 0 instead of
-    // the negative-view bug; horizontal scroll uses the new width.
+    // taller than the panel - the panel is centred in the slice (viewy
+    // = -(398-200)/2 = -99, panel top at y=99; user 2026-12-01) instead
+    // of the old negative-view bug; horizontal scroll uses the new width.
+    chk("vp panel centred", contexts.get(panel_window).y, 99);
     scrollpanel(100, 1e6);
     chk("vp hscroll", viewx, 100);
-    chk("vp vpin", viewy, 0);
+    chk("vp vpin", viewy, -99);
     scrollpanel(1e6, 0);
     chk("vp hclamp", viewx, 1676 - 800);
     setViewportSize(500, 400);                  // css < 1280 -> world 640 wide
     chk("vp small world", SCREEN_W + "x" + SCREEN_H, "640x512");
+    chk("vp small centred", viewy, -130);       // slice 460 -> -(460-200)/2
     setViewportSize(1600, 400);                 // short window -> height term
     chk("vp short world", SCREEN_W + "x" + SCREEN_H, "960x240");
+    chk("vp short viewy", viewy, 0);            // slice 188 < panel 200 -> scroll range
     setViewportSize(640, 240);                  // restore the fixed size
     scrollpanel(-viewx, -viewy);
     chk("vp restore world", SCREEN_W + "x" + SCREEN_H, "640x240");
     chk("vp restore backing", scrEl.width + "x" + scrEl.height, "640x240");
     chk("vp restore view", viewx + "," + viewy, "0,0");
+    gUSE(panel_window);
+
+    // Faithful vs Modern scroll clamps (user 2026-12-01): Faithful must
+    // run the original VIEW.OPP sequential clamps verbatim - a 400x100
+    // panel in a 640x188 slice ends up at view (-240,-88), the original
+    // negative-view behaviour - while Modern centres a short panel in the
+    // slice instead (viewy -(188-100)/2 = -44, x pinned at 0). Swaps
+    // panel_window to a throwaway window: the real Tilburg buffer is
+    // never resized (gSETWIN shrink would clip its painted content), and
+    // no berths exist here so only the panel window moves.
+    const savedPanel = panel_window;
+    const tmpPanel = gCREATE(0, 0, 400, 100, 0);
+    panel_window = tmpPanel;
+    dynamicViewport = false;
+    scrollpanel(0, 0);
+    chk("faithful fits y", viewy, 100 - (236 - CONSOLE_HEIGHT * 8));   // -88
+    chk("faithful fits x", viewx, 400 - 640);                          // -240
+    scrollpanel(1e6, 1e6);                      // clamped, no movement
+    chk("faithful hold", viewx + "," + viewy, "-240,-88");
+    dynamicViewport = true;
+    scrollpanel(0, 0);
+    chk("modern fits y", viewy,
+        -Math.floor(((236 - CONSOLE_HEIGHT * 8) - 100) / 2));         // -44
+    chk("modern fits x", viewx, 0);
+    gCLOSE(tmpPanel);
+    panel_window = savedPanel;
+    scrollpanel(-viewx, -viewy);                 // back onto the Tilburg panel
+    chk("vp refit view", viewx + "," + viewy, "0,0");
     gUSE(panel_window);
 
     GETEVENTA32(v => evstatus = v, ev);           // demo1 arms before its loop
