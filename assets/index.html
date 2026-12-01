@@ -51,10 +51,23 @@ body{margin:0;padding:0;background:#63635e;}
 #page li{margin:6px 0;}
 #page code{font-family:monospace;font-size:13px;color:#000000;}
 #intro-placeholder{border:1px dashed #000000;padding:10px 12px;margin:0 0 4px;color:#303030;}
+/* Modern mode (body.modern, set once by applyPortVariant): the #screen
+   canvas element is LEADING (user 2026-12-01) - no vertical scroll, an
+   optional top row (#top, reserved for future console/telephone DOM
+   elements) and the canvas fills whatever space is left; gfx.js's
+   ResizeObserver reads that CSS box and sizes the emulated world to it.
+   The intro/deps text is hidden here (planned home: an About dialog -
+   it must carry the external-dependency attribution before publishing,
+   AGENTS.md rule 4). Faithful keeps the scrolling layout above. */
+body.modern{display:flex;flex-direction:column;height:100vh;overflow:hidden;}
+body.modern #top{flex:0 0 auto;}
+body.modern #screen{width:100%;flex:1 1 0;min-width:0;min-height:0;margin:0;}
+body.modern #page{display:none;}
 </style>
 </head>
 <body>
 <!-- @@EXTERNAL_LICENSE@@ -->
+<div id="top"></div>
 <canvas id="screen" width="640" height="240"></canvas>
 <script>
 @@JS_SOURCE@@

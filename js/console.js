@@ -31,7 +31,9 @@ class s_console {
 }
 
 async function initialiseconsole() {
-  telephone_window = gCREATE(512, 200, 128, 28, 1);
+  // Overlay anchors are the virtual-screen edges (Modern viewport grows
+  // SCREEN_W/H, gfx.js setViewportSize; reanchorOverlays mirrors these).
+  telephone_window = gCREATE(SCREEN_W - 128, SCREEN_H - 40, 128, 28, 1);
   gBORDER(0);
   gFONT(4);
   gAT(2, 9);
@@ -46,29 +48,56 @@ async function initialiseconsole() {
   opltelephone.callerlist = createlist();
   opltelephone.functionlist = createlist();
 
-  clock_window = gCREATE(558, 228, 82, 12, 1);
+  clock_window = gCREATE(SCREEN_W - 82, SCREEN_H - 12, 82, 12, 1);
   gBORDER(0);
   gFONT(4);
 
   //score window
-  score_window = gCREATE(512, 228, 46, 12, 1);
+  score_window = gCREATE(SCREEN_W - 128, SCREEN_H - 12, 46, 12, 1);
   gBORDER(0);
   gFONT(4);
   drawscore(scoredevice);
 
-  console_window = gCREATE(0, 236 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6 + 4, CONSOLE_HEIGHT * 8 + 4, 1);
+  console_window = gCREATE(0, SCREEN_H - 4 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6 + 4, CONSOLE_HEIGHT * 8 + 4, 1);
   gBORDER(0);
   oplconsole = new s_console();
   oplconsole.curmsg = "";
-  oplconsole.interpreter = "";
   gAT(0, CONSOLE_HEIGHT * 8 - 6);
   gLINEBY(CONSOLE_WIDTH * 8 + 4, 0);
   gAT(2, CONSOLE_HEIGHT * 8 + 2);
   gFONT(4);
   gPRINT("USR>_");
 
-  console_message_window = gCREATE(2, 239 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6, CONSOLE_HEIGHT * 8 - 9, 1, 1);
+  console_message_window = gCREATE(2, SCREEN_H - 1 - CONSOLE_HEIGHT * 8, CONSOLE_WIDTH * 6, CONSOLE_HEIGHT * 8 - 9, 1, 1);
   gFONT(4);
+}
+
+// reanchorOverlays: reposition the fixed chrome windows to the current
+// virtual-screen edges after a Modern viewport resize (gfx.js
+// setViewportSize). Position-only gSETWIN keeps the drawn content; the
+// formulas mirror initialiseconsole. Runs before initialiseconsole during
+// applyPortVariant too - the id guards skip creation that has not happened.
+function reanchorOverlays() {
+  if (telephone_window) {
+    gUSE(telephone_window);
+    gSETWIN(SCREEN_W - 128, SCREEN_H - 40);
+  }
+  if (clock_window) {
+    gUSE(clock_window);
+    gSETWIN(SCREEN_W - 82, SCREEN_H - 12);
+  }
+  if (score_window) {
+    gUSE(score_window);
+    gSETWIN(SCREEN_W - 128, SCREEN_H - 12);
+  }
+  if (console_window) {
+    gUSE(console_window);
+    gSETWIN(0, SCREEN_H - 4 - CONSOLE_HEIGHT * 8);
+  }
+  if (console_message_window) {
+    gUSE(console_message_window);
+    gSETWIN(2, SCREEN_H - 1 - CONSOLE_HEIGHT * 8);
+  }
 }
 
 async function updateconsole(key) {

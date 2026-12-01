@@ -59,7 +59,68 @@
  * License: MIT (c) tomvand
  * ========================================================================== */
 
-const SCREEN_W = 640, SCREEN_H = 240;   // Series 5 virtual screen (layout math exact)
+// Virtual screen size. The Series 5 screen is 640x240 (layout math exact);
+// Modern dynamic viewport (user 2026-12-01, vibe/todo.md item 2) makes the
+// #screen canvas element leading: setViewportSize grows/shrinks SCREEN_W/H
+// (and the canvas backing) to the element's CSS box with
+// scale = min(2, cssW/640, cssH/240) - at >=1280px CSS width the pixels
+// stay 200% and the world grows, below that the world stays 640 wide and
+// the scale drops; the height term keeps the world >=640x240 so a short
+// window lowers the scale instead of scrolling. Faithful keeps the fixed
+// 640x240 (applyPortVariant never enables dynamicViewport there).
+let SCREEN_W = 640, SCREEN_H = 240;
+let dynamicViewport = false;          // Modern: canvas element leads the size
+
+// setViewportSize(cssW, cssH): size the world to the canvas CSS box.
+// Re-anchors the console/telephone/score/clock overlays (position-only
+// gSETWIN - their buffers keep their content, gfx.js gSETWIN) and
+// re-clamps the panel scroll; a panel not bigger than the visible slice
+// pins that axis at 0 (a grown viewport can outgrow the panel - Tilburg
+// is 1676x200 - and the plain clamp would slide it off-screen). Headless
+// never lands here with a different size: the harness rect is exactly
+// 2x640x240, so syncViewportToCanvas computes 640x240 and returns early.
+function setViewportSize(cssW, cssH) {
+  const scale = Math.min(2, cssW / 640, cssH / 240);
+  const w = Math.max(640, Math.round(cssW / scale));
+  const h = Math.max(240, Math.round(cssH / scale));
+  if (w === SCREEN_W && h === SCREEN_H) return;
+  SCREEN_W = w;
+  SCREEN_H = h;
+  const scr = document.getElementById("screen");
+  if (scr) { scr.width = w; scr.height = h; }   // backing resize clears (browser + harness)
+  reanchorOverlays();                           // console.js (no-op before it ran)
+  if (panel_window) scrollpanel(0, 0);          // view.js: re-clamp view + berths
+}
+
+// syncViewportToCanvas: measure the #screen element - its layout box is
+// leading, so future top-row divs (console/telephone as DOM) shrink it and
+// the world follows. Modern only; browser/harness provide the rect.
+function syncViewportToCanvas() {
+  if (!dynamicViewport) return;
+  const scr = document.getElementById("screen");
+  if (!scr || typeof scr.getBoundingClientRect !== "function") return;
+  const r = scr.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return;
+  setViewportSize(r.width, r.height);
+}
+
+// attachViewportObserver: live resize tracking for the canvas element
+// (browser only - headless has neither ResizeObserver nor window). The
+// variant is chosen once, so a single attach ever happens; the boolean
+// also covers the "no API here" case without retrying.
+let viewportObserver = false;
+function attachViewportObserver() {
+  if (viewportObserver) return;
+  viewportObserver = true;
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+  const scr = document.getElementById("screen");
+  if (!scr) return;
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => syncViewportToCanvas()).observe(scr);
+  } else if (typeof window === "object" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", syncViewportToCanvas);
+  }
+}
 
 // ============================================================================
 // Port variant palette (tomvand 2026-11-28, vibe/todo.md): "modern" (default)

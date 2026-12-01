@@ -160,7 +160,7 @@ async function tmgrdisplaytimetable(naam) {
   }
 
   if (ttb !== null) {
-    gwindow = gCREATE(0, 0, 640, 240, 0);
+    gwindow = gCREATE(0, 0, SCREEN_W, SCREEN_H, 0);
     gFONT(4);
 
     // Render timetable
@@ -208,7 +208,9 @@ async function tmgrdisplaytimetable(naam) {
     } else {
       y = line - 1;
     }
-    gSETWIN(318 - 3 * x * width, 118 - 4 * y, 6 * x * width + 4, 8 * y + 6);
+    // centre on the virtual screen (318/118 = 640/2-2, 240/2-2; the
+    // Modern viewport grows SCREEN_W/H - gfx.js setViewportSize)
+    gSETWIN(SCREEN_W / 2 - 2 - 3 * x * width, SCREEN_H / 2 - 2 - 4 * y, 6 * x * width + 4, 8 * y + 6);
     gBORDER(0);
     gVISIBLE(true);
 

@@ -449,11 +449,15 @@ async function TRDLsim() {
 // 2 = Faithful. Swaps the PAL palette + DOM dialog chrome
 // (dlgApplyVariant), reloads the five game bitmaps from the matching
 // asset flavour, refills the panel canvas with the variant's bg, and
-// marks body.faithful (the page chrome itself is faithful-themed in
-// EVERY state now - tomvand 2026-11-28, build.py CSS; the class is
-// kept as a hook for per-mode chrome). Everything before the choice
-// (title, the chooser dialog itself) stays modern; no switching during
-// play - later dialogs just read PAL.
+// marks the body class (modern/faithful - the page chrome itself is
+// faithful-themed in EVERY state now - tomvand 2026-11-28, build.py
+// CSS; the class also drives the Modern no-scroll layout, assets/
+// index.html). Everything before the choice (title, the chooser dialog
+// itself) stays modern; no switching during play - later dialogs just
+// read PAL. Modern additionally makes the #screen canvas element
+// leading (user 2026-12-01): body.modern lays it out full-window and
+// the viewport follows its CSS box (gfx.js setViewportSize); Faithful
+// keeps the fixed 640x240 + scrolling page.
 function applyPortVariant(idx) {
   const faithful = idx === 2;
   setPortVariant(faithful ? "faithful" : "modern");
@@ -466,14 +470,23 @@ function applyPortVariant(idx) {
   bmp_text4x8 = load("text4x8", BMP_TEXT4x8_PATH);
   bmp_symbol = load("symbol", BMP_SYMBOL_PATH);
   bmp_signal = load("signal", BMP_SIGNAL_PATH);
+  // class first: the Modern layout must be applied before the canvas
+  // box is measured (forced reflow by getBoundingClientRect).
+  if (typeof document !== "undefined" && document.body) {
+    document.body.className = faithful ? "faithful" : "modern";
+  }
+  if (faithful) {
+    dynamicViewport = false;
+  } else {
+    dynamicViewport = true;
+    attachViewportObserver();
+    syncViewportToCanvas();
+  }
   gUSE(panel_window);
   gCOLORBACKGROUND(...PAL.rasterBg);
   gCOLOR(...PAL.rasterBg);
   gAT(0, 0);
   gFILL(gWIDTH(), gHEIGHT());
-  if (typeof document !== "undefined" && document.body) {
-    document.body.className = faithful ? "faithful" : "";
-  }
 }
 
 // PROC clock (TRDLsim.opp:590-627): repaint the status window - timerate,

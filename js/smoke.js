@@ -762,6 +762,7 @@ globalThis.__spikeDone = (async () => {
       // everywhere, then restore Modern - parse and the pixel censuses
       // below expect the color variant.
       chk("phase2b faithful variant", portVariant, "faithful");
+      chk("phase2b faithful viewport", dynamicViewport, false);
       chk("phase2b faithful bitmap",
           contexts.get(bmp_element).canvas === BITMAPS.get("element_f"), true);
       chk("phase2b faithful palette", PAL.white.join(","), "255,255,255");
@@ -770,6 +771,7 @@ globalThis.__spikeDone = (async () => {
           contexts.get(panel_window).bgcolor.join(","), "255,255,255");
       applyPortVariant(1);                        // back to Modern for the run
       chk("phase2b modern variant", portVariant, "modern");
+      chk("phase2b modern viewport", dynamicViewport, true);
       chk("phase2b modern bitmap",
           contexts.get(bmp_element).canvas === BITMAPS.get("element"), true);
       chk("phase2b modern palette", PAL.white.join(","), "161,163,149");
@@ -829,6 +831,46 @@ globalThis.__spikeDone = (async () => {
     chk("scroll reset y", viewy, 0);
     gCLOSE(testBerth);
     berthlist = removeintfromlist(berthlist, 0);
+    gUSE(panel_window);
+
+    // ------------------ Modern dynamic viewport (vibe/todo.md item 2)
+    // setViewportSize(cssW,cssH) derives scale = min(2, w/640, h/240)
+    // from the canvas CSS box (canvas leading, user 2026-12-01): >=1280
+    // keeps 200% pixels and grows the world, <1280 pins the world at 640
+    // wide, the height term keeps >=640x240. Headless calls the primitive
+    // directly (no ResizeObserver); the harness rect is exactly 2x, so
+    // applyPortVariant's sync computes 640x240 and returns early - the
+    // game itself runs at the fixed size throughout this suite.
+    setViewportSize(1600, 900);                 // css >= 1280 -> scale 2
+    chk("vp grow world", SCREEN_W + "x" + SCREEN_H, "800x450");
+    chk("vp grow backing", scrEl.width + "x" + scrEl.height, "800x450");
+    chk("vp telephone", contexts.get(telephone_window).x + "," +
+        contexts.get(telephone_window).y, "672,410");
+    chk("vp clock", contexts.get(clock_window).x + "," +
+        contexts.get(clock_window).y, "718,438");
+    chk("vp score", contexts.get(score_window).x + "," +
+        contexts.get(score_window).y, "672,438");
+    chk("vp console", contexts.get(console_window).y,
+        450 - 4 - CONSOLE_HEIGHT * 8);
+    chk("vp console msg", contexts.get(console_message_window).y,
+        450 - 1 - CONSOLE_HEIGHT * 8);
+    // Tilburg panel 1676x200: at 450px tall the visible slice (398) is
+    // taller than the panel - the bottom clamp pins viewy at 0 instead of
+    // the negative-view bug; horizontal scroll uses the new width.
+    scrollpanel(100, 1e6);
+    chk("vp hscroll", viewx, 100);
+    chk("vp vpin", viewy, 0);
+    scrollpanel(1e6, 0);
+    chk("vp hclamp", viewx, 1676 - 800);
+    setViewportSize(500, 400);                  // css < 1280 -> world 640 wide
+    chk("vp small world", SCREEN_W + "x" + SCREEN_H, "640x512");
+    setViewportSize(1600, 400);                 // short window -> height term
+    chk("vp short world", SCREEN_W + "x" + SCREEN_H, "960x240");
+    setViewportSize(640, 240);                  // restore the fixed size
+    scrollpanel(-viewx, -viewy);
+    chk("vp restore world", SCREEN_W + "x" + SCREEN_H, "640x240");
+    chk("vp restore backing", scrEl.width + "x" + scrEl.height, "640x240");
+    chk("vp restore view", viewx + "," + viewy, "0,0");
     gUSE(panel_window);
 
     GETEVENTA32(v => evstatus = v, ev);           // demo1 arms before its loop
