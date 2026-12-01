@@ -15,7 +15,8 @@
  *   Z excluded - OpoLua quirk dialog.lua:2132)
  * - dTIME clamps to [min,max] with an inline message (was gIPRINT)
  * - dFILE: radio list of glob matches (no folder/disk panes - only dFILE
- *   site PARSER.OPP:11 needs the 4 panel .pnl files under PANEL)
+ *   site PARSER.OPP:11 needs the panel .pnl files under PANEL; one panel
+ *   since the 2026-12-01 prune)
  * Divergences (documented): no nested DIALOG; Enter with no buttons returns
  * 1 (not the focussed-item index); plain letter shortcuts are not stolen
  * from focused inputs; no 12-hour am/pm, NoHours, or Duration layout.

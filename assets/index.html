@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>TRDLsim</title>
+<!--
+TRDLsim webport - TEMPLATE for dist/index.html: python3 build.py copies this
+file and substitutes the markers below (edit THIS file, never the generated
+dist/index.html).
+Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
+Reference for OPL/EPOC32 semantics: OpoLua
+  https://github.com/inseven/opolua/blob/main/LICENSE (MIT) - behaviour
+  translated, not copied.
+The embedded EPOC32 system fonts and window frames are NOT covered by that
+licence; their provenance is declared in assets/external/LICENSE, whose full
+text the build embeds as a comment right after <body>.
+
+Markers substituted by build.py - keep EXACTLY ONE of each on its own line,
+they are load-bearing (the build fails if one is missing or duplicated).
+Do NOT put comment delimiters or element names around the mentions below:
+they would end this header comment early or break script extraction.
+  @@EXTERNAL_LICENSE@@  on its own line right after <body>: replaced by the
+                        assets/external/LICENSE text wrapped in an HTML
+                        comment (the license must not contain a double dash)
+  @@JS_SOURCE@@         on its own line inside the script element: replaced
+                        by every JS file from MANIFEST in build.py,
+                        concatenated
+License: MIT (c) tomvand (provisional) for the port and for the original
+TRDLsim game sources, panel data and artwork.
+-->
+<style>
+/* Page chrome is ONE theme in every state - initial panel chooser, modern
+   and faithful alike (tomvand 2026-11-28). The fill is #63635e: the
+   colour #b0b0a8 showed as under the dialogs' old 45% black scrim -
+   tomvand preferred that darker look, so it became the permanent
+   background and the scrim was removed (dialogs.js). The background
+   lives on body only - html must stay transparent: a root background
+   paints the viewport canvas itself and then body's fill no longer
+   propagates, leaving html/body different colours. With html
+   transparent the body fill IS the canvas, so both always match. The
+   body.faithful class is still toggled by applyPortVariant as a hook if
+   per-mode chrome is wanted again later. */
+html{margin:0;padding:0;}
+body{margin:0;padding:0;background:#63635e;}
+#screen{display:block;width:min(1280px,100%);height:auto;image-rendering:pixelated;margin:24px auto;}
+#page{width:min(1280px,100%);margin:0 auto;padding:0 8px 48px;box-sizing:border-box;
+ font:14px/1.55 Arial,Helvetica,sans-serif;color:#101010;}
+#page a{color:#000000;}
+#page h2{font-size:15px;color:#000000;margin:28px 0 8px;}
+#page ul{margin:0;padding-left:20px;}
+#page li{margin:6px 0;}
+#page code{font-family:monospace;font-size:13px;color:#000000;}
+#intro-placeholder{border:1px dashed #000000;padding:10px 12px;margin:0 0 4px;color:#303030;}
+</style>
+</head>
+<body>
+<!-- @@EXTERNAL_LICENSE@@ -->
+<canvas id="screen" width="640" height="240"></canvas>
+<script>
+@@JS_SOURCE@@
+</script>
+<div id="page">
+<div id="intro-placeholder">
+<!-- PLACEHOLDER (tomvand): replace this whole div with the project
+     introduction and the usage instructions. English, agreed 2026-11-25. -->
+Placeholder — project introduction and usage instructions go here.
+Replace this div with your own text.
+</div>
+<h2>External dependencies</h2>
+<ul>
+<li><strong>OpoLua</strong> —
+ <a href="https://github.com/inseven/opolua">github.com/inseven/opolua</a>,
+ MIT: <a href="https://github.com/inseven/opolua/blob/main/LICENSE">licence</a>.
+ Reference implementation for OPL and EPOC32 semantics; behaviour in
+ <code>js/runtime/</code> was translated from it, not copied.</li>
+<li><strong>EPOC32 system fonts and window frames</strong> —
+ <a href="https://github.com/inseven/opolua/tree/main/resources">OpoLua
+ <code>resources/</code></a>, not covered by OpoLua's MIT licence: its own
+ licence says “Original assets and resources … remain copyright
+ their creators”. Fifteen byte-identical files (five fonts, five window
+ frames) ship in <code>assets/external/</code>; their provenance is declared
+ in <code>assets/external/LICENSE</code>, whose full text is embedded as a
+ comment above.</li>
+<li><strong>TRDLsim</strong> — the OPL game, panel data and artwork by
+ tomvand; MIT (provisional).</li>
+</ul>
+</div>
+</body>
+</html>

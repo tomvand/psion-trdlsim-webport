@@ -14,8 +14,10 @@ bugfix pass.
 - `python3 build.py` — writes ALL generated files to `dist/`:
   `dist/js/generated/*.js` and `dist/index.html` (all JS concatenated into
   ONE `<script>` block, images as base64 data-URIs, must work from `file://`
-  and GitHub Pages, no CDN/bundler). `dist/` is the publish root; the
-  harness therefore runs against `dist/index.html`
+  and GitHub Pages, no CDN/bundler). The page skeleton is the hand-editable
+  template `assets/index.html` (two load-bearing `@@..@@` markers substituted
+  at build; tomvand edits his usage instructions there). `dist/` is the
+  publish root; the harness therefore runs against `dist/index.html`
   (`node tmp/spikeharness/run.js dist/index.html tmp/spikeharness/index.png`).
 - Headless test harness lives in `tmp/spikeharness/` (`run.js`, `prims.js`)
   INSIDE the repo — root `/tmp` gets wiped between sessions, so scratch state

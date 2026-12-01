@@ -261,8 +261,9 @@ globalThis.__spikeDone = (async () => {
     const P = "D:\\programmas\\TRDLsim\\PANEL\\";
     const textMode = 0x0000 | 0x0020 | 0x0400;   // open + text + share (game's mode)
     let h = 0, txt = "", r = 0;
+    res.skipped = [];   // DenHaagHS-only fixtures skipped after the 2026-12-01 prune
 
-    r = IOOPEN(v => h = v, P + "DenHaagHS\\DenHaag.pnl", textMode);
+    r = IOOPEN(v => h = v, P + "Tilburg\\Tilburg.pnl", textMode);
     chk("open pnl", r, KErrNone);
     const pnlLines = [];
     for (;;) {
@@ -271,56 +272,60 @@ globalThis.__spikeDone = (async () => {
       pnlLines.push(txt);
     }
     chk("pnl eof", r, KErrEof);
-    chk("pnl line count", pnlLines.length, 11);          // 10 CRLF + unterminated tail
+    chk("pnl line count", pnlLines.length, 7498);       // 7497 CRLF + unterminated tail
     chk("pnl first", pnlLines[0], "TRDLsim v0.2");
-    chk("pnl second", pnlLines[1], "SIZE 160,30");
-    chk("pnl last (tail divergence)", pnlLines[10], "INCLUDE Laa");
+    chk("pnl second", pnlLines[1], "!TRDLsim Tilburg");
+    chk("pnl last (tail divergence)", pnlLines[7497], "\tE 33,4,1");
     chk("pnl version gate", UPPER$(pnlLines[0]) === "TRDLSIM V0.2", true);
     chk("close pnl", IOCLOSE(h), KErrNone);
     chk("close twice", IOCLOSE(h), KErrInvalidArgs);
     chk("read closed", IOREAD(h, v => txt = v, 255), KErrInvalidArgs);
 
     const stock = P + "DenHaagHS\\Timetable\\Empty\\stock.ttb";
-    r = IOOPEN(v => h = v, stock, textMode);
-    chk("open stock", r, KErrNone);
-    r = IOREAD(h, v => txt = v, 255);
-    chk("stock line1", txt, "VIRMIV,100,160,140,1350,60");
-    r = IOREAD(h, v => txt = v, 255);
-    chk("stock line2 (unterminated tail)", txt, "VIRMVI,150,240,140,1350,60");
-    r = IOREAD(h, v => txt = v, 255);                     // past the tail
-    chk("stock eof after tail", r, KErrEof);
-    IOCLOSE(h);
+    if (EXIST(stock)) {
+      r = IOOPEN(v => h = v, stock, textMode);
+      chk("open stock", r, KErrNone);
+      r = IOREAD(h, v => txt = v, 255);
+      chk("stock line1", txt, "VIRMIV,100,160,140,1350,60");
+      r = IOREAD(h, v => txt = v, 255);
+      chk("stock line2 (unterminated tail)", txt, "VIRMVI,150,240,140,1350,60");
+      r = IOREAD(h, v => txt = v, 255);                     // past the tail
+      chk("stock eof after tail", r, KErrEof);
+      IOCLOSE(h);
 
-    r = IOOPEN(v => h = v, stock, textMode);
-    r = IOREAD(h, v => txt = v, 5);                     // over maxLen
-    chk("record err", r, KErrRecord);
-    chk("record data", txt, "VIRMI");                   // truncated line written
-    IOCLOSE(h);
+      r = IOOPEN(v => h = v, stock, textMode);
+      r = IOREAD(h, v => txt = v, 5);                     // over maxLen
+      chk("record err", r, KErrRecord);
+      chk("record data", txt, "VIRMI");                   // truncated line written
+      IOCLOSE(h);
 
-    r = IOOPEN(v => h = v, stock, 0x0000 | 0x0400);      // binary (no text flag)
-    chk("open binary", r, KErrNone);
-    r = IOREAD(h, v => txt = v, 4);
-    chk("bin chunk1", [r, txt].join(","), "4,VIRM");
-    r = IOREAD(h, v => txt = v, 4);
-    chk("bin chunk2", [r, txt].join(","), "4,IV,1");
-    IOCLOSE(h);
+      r = IOOPEN(v => h = v, stock, 0x0000 | 0x0400);      // binary (no text flag)
+      chk("open binary", r, KErrNone);
+      r = IOREAD(h, v => txt = v, 4);
+      chk("bin chunk1", [r, txt].join(","), "4,VIRM");
+      r = IOREAD(h, v => txt = v, 4);
+      chk("bin chunk2", [r, txt].join(","), "4,IV,1");
+      IOCLOSE(h);
+    } else {
+      res.skipped.push("stock.ttb I/O fixtures (panel pruned 2026-12-01)");
+    }
 
     r = IOOPEN(v => h = v, P + "Tilburg\\timetable\\DRGL 2011\\nope.ttb", textMode);
     chk("missing file", r, KErrNotExists);
     chk("missing handle", h, -1);
 
-    // DIR$: the game passes PanelDir$+"timetable\" (lowercase - the real
-    // dirs are Timetable for DenHaag*/Tombroek) - lookups are case-insensitive
-    // and the entries keep the prefix AS PASSED + real-case child.
-    const ttHS = P + "DenHaagHS\\timetable\\";
-    res.dirHS = DIR$(ttHS);
-    chk("dirHS", res.dirHS, ttHS + "Empty");
-    chk("dirHS pop", DIR$(""), "");
-    chk("dirHS strip", RIGHT$(res.dirHS, LEN(res.dirHS) - LEN(ttHS)), "Empty");
-    const ttOud = P + "DenHaagOud\\timetable\\";
-    chk("dirOud (empty dir on disk)", DIR$(ttOud), ttOud + "Empty");
-    const ttTom = P + "Tombroek\\timetable\\";
-    chk("dirTom (empty dir on disk)", DIR$(ttTom), ttTom + "Empty");
+    // DIR$: the game passes PanelDir$+"timetable\" - lookups are
+    // case-insensitive and the entries keep the prefix AS PASSED + real-case
+    // child. The2026-12-01 prune left PANEL with one Tilburg child, so the
+    // full/pop/strip trio runs on PANEL\ and the mixed file+dir listing on
+    // PANEL\Tilburg\ (was: the DenHaag*/Tombroek timetable dirs).
+    res.dirRoot = DIR$(P);
+    chk("dir root", res.dirRoot, P + "Tilburg");
+    chk("dir root pop", DIR$(""), "");
+    chk("dir root strip", RIGHT$(res.dirRoot, LEN(res.dirRoot) - LEN(P)), "Tilburg");
+    res.dirMixed = DIR$(P + "Tilburg\\");
+    chk("dir mixed first", res.dirMixed, P + "Tilburg\\Tilburg.pnl");
+    chk("dir mixed pop", DIR$(""), P + "Tilburg\\timetable");
     const ttTil = P + "Tilburg\\timetable\\";
     res.dirTil = DIR$(ttTil);
     chk("dirTil", res.dirTil, ttTil + "DRGL 2011");
@@ -490,7 +495,8 @@ globalThis.__spikeDone = (async () => {
       chk("DIALOG no dINIT", e instanceof OplError ? e.code : String(e), KOplStructure);
     }
 
-    // dFILE -> 4 panels, OK writeback, Cancel no writeback
+    // dFILE -> the one remaining panel, OK writeback, Cancel no writeback
+    // (the 2026-12-01 prune left Tilburg as the only panel under PANEL)
     let fileVal = "D:\\programmas\\TRDLsim\\PANEL\\*.pnl";
     let fileSet = null;
     dINIT("Load panel...", 8);
@@ -502,16 +508,13 @@ globalThis.__spikeDone = (async () => {
     chk("dlg items", dlgActive.def.items.length, 1);
     chk("dlg buttons", dlgActive.def.buttons.length, 2);
     const fileItem = dlgActive.def.items[0];
-    chk("file paths", fileItem.paths.length, 4);
-    chk("file rel0", fileItem.paths[0].slice(fileItem.dir.length), "DenHaagHS\\DenHaag.pnl");
-    chk("file rel1", fileItem.paths[1].slice(fileItem.dir.length), "DenHaagOud\\DenHaag.pnl");
-    chk("file rel2", fileItem.paths[2].slice(fileItem.dir.length), "Tilburg\\Tilburg.pnl");
-    chk("file rel3", fileItem.paths[3].slice(fileItem.dir.length), "Tombroek\\Tombroek.pnl");
+    chk("file paths", fileItem.paths.length, 1);
+    chk("file rel0", fileItem.paths[0].slice(fileItem.dir.length), "Tilburg\\Tilburg.pnl");
     chk("file init idx", fileItem.index, 1);
     chk("file init val", fileItem.value, fileItem.paths[0]);
     // select Tilburg, press OK -> result 13 + writeback
-    fileItem.index = 3;
-    fileItem.value = fileItem.paths[2];
+    fileItem.index = 1;
+    fileItem.value = fileItem.paths[0];
     dlgPress(dlgActive.def.buttons[0]);
     chk("dlg OK result", await pDlg1, 13);
     chk("dlg writeback", fileSet, "D:\\programmas\\TRDLsim\\PANEL\\Tilburg\\Tilburg.pnl");
@@ -718,7 +721,12 @@ globalThis.__spikeDone = (async () => {
         const domRoot = dlgActive && dlgActive.root;
         chk("DOM buttons", domRoot ? countTag(domRoot, "BUTTON") : -1, 2);
         chk("DOM select", domRoot ? countTag(domRoot, "SELECT") : -1, 1);
-        chk("DOM inputs", domRoot ? countTag(domRoot, "INPUT") : -1, 7);
+        // 3 fixed inputs (dEDIT, dTIME, dCHECKBOX) + one radio per panel
+        // glob match - derived from the file item so the count tracks the
+        // PANEL/ contents (one panel since the 2026-12-01 prune).
+        const domPanels =
+            dlgActive.def.items.find(it => Array.isArray(it.paths)).paths.length;
+        chk("DOM inputs", domRoot ? countTag(domRoot, "INPUT") : -1, 3 + domPanels);
         // click OK: dlgValidate syncs from the rendered inputEls first
         dlgPress(dlgActive.def.buttons[0]);
         chk("DOM dlg result", await pDom, 13);
@@ -737,8 +745,8 @@ globalThis.__spikeDone = (async () => {
     const pSim = TRDLsim();                       // suspends at the file DIALOG
     chk("phase2b dlg1", dlgActive !== null, true);
     const fItem = dlgActive.def.items[0];
-    fItem.index = 3;                              // Tilburg (paths[2])
-    fItem.value = fItem.paths[2];
+    fItem.index = 1;                              // Tilburg (paths[0], only panel)
+    fItem.value = fItem.paths[0];
     // faithful/modern chooser (user 2026-11-28): Version choice after the
     // file list, Modern (index 1) default - pick Faithful here so
     // openpanel's applyPortVariant must swap everything before dialog2.
@@ -1267,78 +1275,86 @@ globalThis.__spikeDone = (async () => {
     chk("tm2 messages", tm2Msgs.length, 1);   // only the approach line
     gUSE(panel_window);
 
-    // ------------------------------------- Phase 2c: DenHaagHS (INCLUDE)
-    // Original data references TBD_* stubs -> linkallobjects reports errors
-    // and awaits GET(); pre-queue a key so headless does not hang. Browser
-    // shows the gIPRINT prompt and waits for a real keypress.
-    const pSim2 = TRDLsim();
-    chk("phase2c dlg1", dlgActive !== null, true);
-    const fItem2 = dlgActive.def.items[0];
-    fItem2.index = 1;                              // DenHaagHS (paths[0])
-    fItem2.value = fItem2.paths[0];
-    dlgPress(dlgActive.def.buttons[0]);
-    for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
-    chk("phase2c dlg2", dlgActive !== null, true);
-    if (dlgActive) dlgPress(dlgActive.def.buttons[0]);   // timetable OK (Empty)
-    evOnKeydown(keyEv(" "));                       // satisfies link GET
-    await pSim2;
+    // The2026-12-01 panel prune left only Tilburg: the DenHaagHS reload,
+    // its INCLUDE chains and stock.opp need that panel back in PANEL/.
+    const hasDenHaag = EXIST(P + "DenHaagHS\\DenHaag.pnl");
+    if (hasDenHaag) {
+      // ------------------------------------- Phase 2c: DenHaagHS (INCLUDE)
+      // Original data references TBD_* stubs -> linkallobjects reports errors
+      // and awaits GET(); pre-queue a key so headless does not hang. Browser
+      // shows the gIPRINT prompt and waits for a real keypress.
+      const pSim2 = TRDLsim();
+      chk("phase2c dlg1", dlgActive !== null, true);
+      const fItem2 = dlgActive.def.items[0];
+      fItem2.index = 1;                              // DenHaagHS (paths[0])
+      fItem2.value = fItem2.paths[0];
+      dlgPress(dlgActive.def.buttons[0]);
+      for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
+      chk("phase2c dlg2", dlgActive !== null, true);
+      if (dlgActive) dlgPress(dlgActive.def.buttons[0]);   // timetable OK (Empty)
+      evOnKeydown(keyEv(" "));                       // satisfies link GET
+      await pSim2;
 
-    chk("denhaag circuits", circuitlist.length, 196);
-    chk("denhaag junctions", junctionlist.length, 90);
-    chk("denhaag signals", signallist.length, 122);
-    chk("denhaag panel w", contexts.get(panel_window).w, 160 * 4);
-    chk("denhaag panel h", contexts.get(panel_window).h, 30 * 8);
-    chk("denhaag busy", busywin, null);
-    chk("denhaag info off", infowin === null || infowin.visible === false, true);
-    chk("denhaag circuit GvND1", getcircuitbyname("GvND1") !== null, true);
-    chk("denhaag junction 251B", getjunctionbyname("251B") !== null, true);
+      chk("denhaag circuits", circuitlist.length, 196);
+      chk("denhaag junctions", junctionlist.length, 90);
+      chk("denhaag signals", signallist.length, 122);
+      chk("denhaag panel w", contexts.get(panel_window).w, 160 * 4);
+      chk("denhaag panel h", contexts.get(panel_window).h, 30 * 8);
+      chk("denhaag busy", busywin, null);
+      chk("denhaag info off", infowin === null || infowin.visible === false, true);
+      chk("denhaag circuit GvND1", getcircuitbyname("GvND1") !== null, true);
+      chk("denhaag junction 251B", getjunctionbyname("251B") !== null, true);
 
-    // ------------------------------------- stock.opp: loadstock + lookups
-    // ttDir is DenHaagHS\Timetable\Empty (its only day dir); stock.ttb holds
-    // VIRMIV + VIRMVI (second line unterminated - text IOREAD returns it as
-    // the final record). Nothing has called loadstock yet (tmgrinit runs
-    // inside demo1 at the very end), so the list starts empty.
-    chk("stock empty before", stocklist.length, 0);
-    loadstock();
-    chk("stock loaded", stocklist.length, 2);
-    const virmiv = getstockbyname("VIRMIV");
-    chk("stock virmiv", virmiv !== null, true);
-    chk("stock virmiv len", virmiv.length, 100);
-    chk("stock virmiv weight", virmiv.weight, 160);
-    chk("stock virmiv maxspeed", virmiv.maxspeed, 140);
-    chk("stock virmiv power", virmiv.power, 1350);
-    chk("stock virmiv maxte", virmiv.maxte, 60);
-    const virmvi = getstockbyname("VIRMVI");
-    chk("stock virmvi", virmvi !== null, true);
-    chk("stock virmvi len", virmvi.length, 150);
-    chk("stock unknown", getstockbyname("NOPE"), null);
-    chk("stock case-sensitive", getstockbyname("virmiv"), null);  // plain `=`
+      // ------------------------------------- stock.opp: loadstock + lookups
+      // ttDir is DenHaagHS\Timetable\Empty (its only day dir); stock.ttb holds
+      // VIRMIV + VIRMVI (second line unterminated - text IOREAD returns it as
+      // the final record). Nothing has called loadstock yet (tmgrinit runs
+      // inside demo1 at the very end), so the list starts empty.
+      chk("stock empty before", stocklist.length, 0);
+      loadstock();
+      chk("stock loaded", stocklist.length, 2);
+      const virmiv = getstockbyname("VIRMIV");
+      chk("stock virmiv", virmiv !== null, true);
+      chk("stock virmiv len", virmiv.length, 100);
+      chk("stock virmiv weight", virmiv.weight, 160);
+      chk("stock virmiv maxspeed", virmiv.maxspeed, 140);
+      chk("stock virmiv power", virmiv.power, 1350);
+      chk("stock virmiv maxte", virmiv.maxte, 60);
+      const virmvi = getstockbyname("VIRMVI");
+      chk("stock virmvi", virmvi !== null, true);
+      chk("stock virmvi len", virmvi.length, 150);
+      chk("stock unknown", getstockbyname("NOPE"), null);
+      chk("stock case-sensitive", getstockbyname("virmiv"), null);  // plain `=`
 
-    // console STOCK/CONSIST (CONSOLE.OPP; uncallable until stock.js landed)
-    const stMsgs = [];
-    const stPrint = printmessage;
-    printmessage = m => { stMsgs.push(m); };
-    await processmessage("STOCK VIRMIV");
-    chk("console stock", stMsgs.pop(), "Length: 100.00");
-    await processmessage("STOCK NOPE");
-    chk("console stock unknown", stMsgs.pop(), "Unknown stock: NOPE");
-    await processmessage("CONSIST");
-    chk("console consist", stMsgs.pop(), "Length: 250.00");
-    printmessage = stPrint;
+      // console STOCK/CONSIST (CONSOLE.OPP; uncallable until stock.js landed)
+      const stMsgs = [];
+      const stPrint = printmessage;
+      printmessage = m => { stMsgs.push(m); };
+      await processmessage("STOCK VIRMIV");
+      chk("console stock", stMsgs.pop(), "Length: 100.00");
+      await processmessage("STOCK NOPE");
+      chk("console stock unknown", stMsgs.pop(), "Unknown stock: NOPE");
+      await processmessage("CONSIST");
+      chk("console consist", stMsgs.pop(), "Length: 250.00");
+      printmessage = stPrint;
 
-    // addstocktoconsist aggregation (sums + min maxspeed)
-    const stConsist = createconsist();
-    chk("consist init maxspeed", stConsist.maxspeed, 999);
-    chk("consist init length", stConsist.length, 0);
-    addstocktoconsist(stConsist, virmiv, 2);
-    addstocktoconsist(stConsist, virmvi, 1);
-    chk("consist length", stConsist.length, 350);
-    chk("consist weight", stConsist.weight, 560);
-    chk("consist power", stConsist.power, 4050);
-    chk("consist maxte", stConsist.maxte, 180);
-    chk("consist maxspeed", stConsist.maxspeed, 140);
-    chk("consist numlist", stConsist.numlist.join(","), "2,1");
-    chk("consist stocklist", stConsist.stocklist.length, 2);
+      // addstocktoconsist aggregation (sums + min maxspeed)
+      const stConsist = createconsist();
+      chk("consist init maxspeed", stConsist.maxspeed, 999);
+      chk("consist init length", stConsist.length, 0);
+      addstocktoconsist(stConsist, virmiv, 2);
+      addstocktoconsist(stConsist, virmvi, 1);
+      chk("consist length", stConsist.length, 350);
+      chk("consist weight", stConsist.weight, 560);
+      chk("consist power", stConsist.power, 4050);
+      chk("consist maxte", stConsist.maxte, 180);
+      chk("consist maxspeed", stConsist.maxspeed, 140);
+      chk("consist numlist", stConsist.numlist.join(","), "2,1");
+      chk("consist stocklist", stConsist.stocklist.length, 2);
+    } else {
+      res.skipped.push(
+        "phase 2c DenHaagHS reload + stock.opp (panel pruned 2026-12-01)");
+    }
 
     // --------------------------- timetable.opp: structures, lines, display
     // ttblist starts empty (tmgrinit runs inside demo1; init.ttb has no ttb
@@ -1485,7 +1501,11 @@ globalThis.__spikeDone = (async () => {
     let rtErr = null;
     try { await readtimetable("no-such", "X", 0); } catch (e) { rtErr = e; }
     chk("readttb openfail", rtErr instanceof OplStop, true);
-    chk("readttb nomatch", await readtimetable("stock", "NOSUCH", 0), null);
+    // stock.ttb went with the pruned panels; init.ttb exists on Tilburg -
+    // either file has no "TIMETABLE NOSUCH" line, so the search hits EOF
+    // and returns null (the original asserted this on stock.ttb).
+    const rtFile = EXIST(ttDir + "\\stock.ttb") ? "stock" : "init";
+    chk("readttb nomatch", await readtimetable(rtFile, "NOSUCH", 0), null);
 
     // updatetimetables countdown + removal; removetimetable null/error paths
     const ttbU = createtimetable("U1");
@@ -1509,704 +1529,713 @@ globalThis.__spikeDone = (async () => {
     chk("ttb rm dialog closed", dlgActive, null);
     gIPRINT("");                                    // hide the error info box
 
-    // --------------------------- train: TRAIN.OPP structure + placement
-    // DenHaagHS has no init.ttb: every circuit starts FREE, trainlist is
-    // empty. Chains used below (Gv.sub): 901.1 <-> 901.2 <-> 232AT <->
-    // 237A (dirlock group 901 covers 901.x only), 230T (no dirlock),
-    // GvND1 (dirlock ND, self only, LIM 80).
-    chk("trainlist start", trainlist.length, 0);
-    delta = 0.01; timerate = 2.0; time = 12 * 3600; cur_train = 0;
-    let nUpd = 0;
-    const cc9011 = getcircuitbyname("901.1");
-    const cc9012 = getcircuitbyname("901.2");
-    const cc232 = getcircuitbyname("232AT");
-    const cc237 = getjunctionbyname("237A");
-    const cc230 = getcircuitbyname("230T");
-    const ccnd = getcircuitbyname("GvND1");
-    const cc239 = getjunctionbyname("239");
-    const cc235b = getjunctionbyname("235B");
-    const cc234t = getcircuitbyname("234T");
-    const ccA234 = getcircuitbyname("A234T");
-    chk("chain 901.1", cc9011 !== null, true);
-    chk("chain 901.2", cc9012 !== null, true);
-    chk("chain 232AT", cc232 !== null, true);
-    chk("chain 237A", cc237 !== null, true);
-    chk("chain 230T", cc230 !== null, true);
-    chk("chain GvND1", ccnd !== null, true);
-    chk("chain 239", cc239 !== null, true);
-    chk("chain 235B", cc235b !== null, true);
-    chk("chain 234T", cc234t !== null, true);
-    chk("chain A234T", ccA234 !== null, true);
-    const sg9012dn = cc9012.signal[DIR_DN];       // 901.2Dn AUTO
-    const sg9011p = cc9011.signal[DIR_DN];        // 901.1Portal
-    const sgnd = ccnd.signal[DIR_DN];             // GvND1Dn AUTO
-    chk("sig 901.2Dn", sg9012dn !== null, true);
-    chk("sig 901.1Portal", sg9011p !== null, true);
-    chk("sig 901.1 no UP", cc9011.signal[DIR_UP], null);
-    chk("sig GvND1Dn", sgnd !== null, true);
-
-    const tmMsgs = [];
-    const tmPrint = printmessage;
-    printmessage = m => { tmMsgs.push(m); };
-    const tmIp = gIPRINT;
-    const tmIps = [];
-    gIPRINT = (txt, corner) => {
-      if (txt !== "") tmIps.push(txt);
-      return tmIp(txt, corner);
-    };
-
-    // createtrain: fields initialised, NOT yet in trainlist (entertrain)
-    const tstA = createtrain("AbC", DIR_DN, 200);
-    chk("ct name", tstA.name, "AbC");
-    chk("ct dir", tstA.dir, DIR_DN);
-    chk("ct length", tstA.length, 200);
-    chk("ct lists", tstA.circuitaddrlist.length + tstA.circuitposlist.length, 0);
-    chk("ct sigspeed", tstA.sigspeed, 0);
-    chk("ct ttb", tstA.timetable, null);
-    chk("ct zeroed", tstA.speed + tstA.waittime + tstA.timered +
-        tstA.canpasssignal, 0);
-    chk("ct not listed", trainlist.indexOf(tstA), -1);
-
-    // entertrain: FREE circuit -> occupy, pos = circuit length, speed lim
-    entertrain(tstA, cc230);
-    chk("enter listed", trainlist.indexOf(tstA) !== -1, true);
-    chk("enter pos", tstA.circuitposlist[0], cc230.length);
-    chk("enter speed", tstA.speed, cc230.speedlim);
-    chk("enter blocked", cc230.state, STATE_BLOCKED);
-    chk("enter numtrains", cc230.numtrains, 1);
-    chk("enter workingdir", cc230.workingdir, DIR_DN);
-
-    // bad spawn: BLOCKED circuit -> gIPRINT + return, list untouched
-    const tstB = createtrain("BAD", DIR_DN, 100);
-    const nBad = trainlist.length;
-    entertrain(tstB, cc230);
-    chk("bad spawn msg", tmIps.pop(), "Bad spawn");
-    chk("bad spawn list", trainlist.length, nBad);
-    chk("bad spawn absent", trainlist.indexOf(tstB), -1);
-
-    // gettrainbyname: case-insensitive via UPPER$, miss -> null
-    chk("byname hit", gettrainbyname("abc"), tstA);
-    chk("byname case", gettrainbyname("ABC"), tstA);
-    chk("byname miss", gettrainbyname("NOPE"), null);
-
-    // removetrain: leaves circuits + trainlist, invalidates timetable
-    const ttbT1 = createtimetable("RMV");
-    tstA.timetable = ttbT1;
-    removetrain(tstA);
-    chk("rm listed", trainlist.indexOf(tstA), -1);
-    chk("rm free", cc230.state, STATE_FREE);
-    chk("rm numtrains", cc230.numtrains, 0);
-    chk("rm ttb", ttbT1.removetime, TIME_TTB_REMAIN);
-
-    // placetrain: dist = nose-to-end; body walks getnext(oppositedir)
-    // while it does not fit: 901.2 (510) + 232AT (80) + 237A (10) = 500
-    const tstC = createtrain("SPAN", DIR_DN, 500);
-    placetrain(tstC, cc9012, 100);
-    chk("span circuits", tstC.circuitaddrlist.map(c => c.name).join(","),
-        "901.2,232AT,237A");
-    chk("span pos0", tstC.circuitposlist[0], 100);
-    chk("span pos1", tstC.circuitposlist[1], -410);
-    chk("span pos2", tstC.circuitposlist[2], -490);
-    chk("span listed", trainlist.indexOf(tstC) !== -1, true);
-    chk("span dirlock 901.1", cc9011.lockedbydirlock !== 0, true);
-    removetrain(tstC);
-    chk("span free 901.2", cc9012.state, STATE_FREE);
-    chk("span free 901.1", cc9011.state, STATE_FREE);
-    chk("span unlock 901.1", cc9011.lockedbydirlock, 0);
-    chk("span free 232AT", cc232.state, STATE_FREE);
-    chk("span free 237A", cc237.state, STATE_FREE);
-    chk("span empty", trainlist.length, 0);
-
-    // --------------------------- train: C2-C9 length/reverse/speed/timetable
-    // /setroute/closetotrain/round-robin (TRAIN.OPP updatetrain et al).
-    // Bare block: const names below must not collide with the outer try
-    // scope (sig232, typeMsg, ...). delta=1 makes the arithmetic exact
-    // (accel 1.5n, waittime -n, timered -2n, movement speed/3.6 per tick);
-    // restore delta=0.01 at the end. Spies above stay active. Always
-    // placetrain (no workingdir -> leavecircuit skips the isreversing
-    // unlock walk) except the explicit entertrain RESERVED test.
-    {
-      delta = 1;
-      const c4sv = sg9012dn.aspect;          // restored in C9
-      const c9list = [];                     // every ttb created below
-      const mkTtb = name => {
-        const tb = createtimetable(name);
-        c9list.push(tb);
-        return tb;
-      };
-
-      // C2: changetrainlength shorten/lengthen + reversetrain
-      const c2t = createtrain("C2", DIR_DN, 500);
-      placetrain(c2t, cc9012, 100);          // 901.2,232AT,237A (span above)
-      changetrainlength(c2t, 100);            // drop 237A + 232AT
-      chk("c2 short list", c2t.circuitaddrlist.map(c => c.name).join(","), "901.2");
-      chk("c2 short pos", c2t.circuitposlist[0], 100);
-      chk("c2 short 232", cc232.state, STATE_FREE);
-      chk("c2 short 237", cc237.state, STATE_FREE);
-      changetrainlength(c2t, 450);            // re-add 232AT
-      chk("c2 long list", c2t.circuitaddrlist.map(c => c.name).join(","),
-          "901.2,232AT");
-      chk("c2 long pos1", c2t.circuitposlist[1], -410);
-      chk("c2 long blocked", cc232.state, STATE_BLOCKED);
-      chk("c2 long nt", cc232.numtrains, 1);
-      removetrain(c2t);
-      chk("c2 rm 901.2", cc9012.state, STATE_FREE);
-      chk("c2 rm 232", cc232.state, STATE_FREE);
-      chk("c2 rm unlock", cc9011.lockedbydirlock, 0);
-      const c2r = createtrain("C2R", DIR_DN, 500);
-      placetrain(c2r, cc9012, 100);
-      reversetrain(c2r);
-      chk("c2 rev dir", c2r.dir, DIR_UP);
-      chk("c2 rev list", c2r.circuitaddrlist.map(c => c.name).join(","),
-          "237A,232AT,901.2");
-      chk("c2 rev pos", c2r.circuitposlist.join(","), "0,-10,-90");
-      removetrain(c2r);
-      chk("c2 rev free", cc9012.state + cc232.state + cc237.state + cc9011.state, 0);
-
-      // C3: no-ttb / empty-ttb speed + waittime countdown + decel snap
-      const c3t = createtrain("C3", DIR_DN, 100);
-      entertrain(c3t, cc230);                // pos = LEN 55, speed 40
-      await updatetrain(c3t);                // no timetable -> speed 0
-      chk("c3 nottb speed", c3t.speed, 0);
-      chk("c3 nottb pos", c3t.circuitposlist[0], 55);
-      c3t.timetable = mkTtb("C3E");           // empty: keep speedlim target
-      await updatetrain(c3t);
-      chk("c3 empty accel", c3t.speed, 1.5);
-      chk("c3 empty moved", c3t.circuitposlist[0] < 55, true);
-      c3t.waittime = TIME_MIN_WAIT;
-      await updatetrain(c3t);
-      chk("c3 wait tick", c3t.waittime, TIME_MIN_WAIT - 1);
-      chk("c3 wait speed", c3t.speed, 0);
-      c3t.waittime = 0;
-      c3t.speed = 100;
-      await updatetrain(c3t);                // snap down to 230T LIM 40
-      chk("c3 decel", c3t.speed, 40);
-      cc230.workingdir = 0;                  // skip isreversing on remove
-      removetrain(c3t);
-      chk("c3 free", cc230.state, STATE_FREE);
-      const c3z = createtrain("C3Z", DIR_DN, 100);
-      trainlist = addptrlist(trainlist, c3z);
-      await updatetrain(c3z);                // empty list -> auto-remove
-      chk("c3 empty gone", trainlist.indexOf(c3z), -1);
-
-      // C4: red watch timered, green release, boundary cross sigspeed,
-      // ARRIVE delay+clear, STOP -> DEPART flip
-      const c4t = createtrain("C4", DIR_DN, 100);
-      c4t.timetable = mkTtb("C4B");           // empty: speedlim target
-      placetrain(c4t, cc9012, 10);            // dist 10 < 20
-      sg9012dn.aspect = SIG_ASPECT_RED;
-      await updatetrain(c4t);
-      chk("c4 red speed", c4t.speed, 0);
-      chk("c4 red timered", c4t.timered, 118); // 120 - 1*2*1
-      chk("c4 red pos", c4t.circuitposlist[0], 10);
-      sg9012dn.aspect = SIG_ASPECT_GREEN;
-      await updatetrain(c4t);
-      chk("c4 green timered", c4t.timered, 0);
-      chk("c4 green accel", c4t.speed, 1.5);
-      chk("c4 green moved", c4t.circuitposlist[0] < 10, true);
-      removetrain(c4t);
-      // cross: preset pos<0 + YELLOW -> sigspeed 40, enter 901.1.
-      // No timetable on purpose: with an empty ttb the speed target is
-      // speedlim and the train would accel 1.5 and move pos before the
-      // cross, so the new pos would not be exactly LEN-1 = 299.
-      const c4x = createtrain("C4X", DIR_DN, 100);
-      placetrain(c4x, cc9012, 10);
-      c4x.circuitposlist[0] = -1;
-      c4x.canpasssignal = 1;
-      sg9012dn.aspect = SIG_ASPECT_YELLOW;
-      await updatetrain(c4x);                 // movement then cross
-      chk("c4 cross sigspeed", c4x.sigspeed, 40);
-      chk("c4 cross canpass", c4x.canpasssignal, 0);
-      chk("c4 cross front", c4x.circuitaddrlist[0].name, "901.1");
-      chk("c4 cross pos", c4x.circuitposlist[0], 299); // 300 - 1
-      chk("c4 cross len", c4x.circuitaddrlist.length, 2);
-      // second cross: GREEN portal on 901.1 -> sigspeed 0, no next circuit
-      c4x.circuitposlist[0] = -1;
-      c4x.canpasssignal = 1;
-      sg9011p.aspect = SIG_ASPECT_GREEN;
-      await updatetrain(c4x);
-      chk("c4 cross2 sigspeed", c4x.sigspeed, 0);
-      chk("c4 cross2 front", c4x.circuitaddrlist[0].name, "901.1");
-      chk("c4 cross2 len", c4x.circuitaddrlist.length, 2);
-      removetrain(c4x);
-      chk("c4 free", cc9011.state + cc9012.state, 0);
-      chk("c4 unlock", cc9011.lockedbydirlock, 0);
-      chk("c4 nt", cc9011.numtrains + cc9012.numtrains, 0);
-      // ARRIVE: platform match, dist<20 -> waittime + delay + clear
-      const c4a = createtrain("C4A", DIR_DN, 100);
-      const c4at = mkTtb("C4AT");
-      ttaddline(c4at, 11 * 3600, ACTY_ARRIVE, "Gv noord", "", "", "", "");
-      c4a.timetable = c4at;
-      placetrain(c4a, cc9012, 10);
-      await updatetrain(c4a);
-      chk("c4 arrive wait", c4a.waittime, TIME_MIN_WAIT - 1);
-      chk("c4 arrive clear", c4at.actlist.length, 0);
-      chk("c4 arrive delay", c4at.delay, 60);  // (43200-39600)/60
-      removetrain(c4a);
-      // STOP: platform match -> flip head to DEPART, keep line
-      const c4s = createtrain("C4S", DIR_DN, 100);
-      const c4st = mkTtb("C4ST");
-      ttaddline(c4st, 11 * 3600, ACTY_STOP, "Gv noord", "", "", "", "");
-      c4s.timetable = c4st;
-      placetrain(c4s, cc9012, 10);
-      await updatetrain(c4s);
-      chk("c4 stop wait", c4s.waittime, TIME_MIN_WAIT - 1);
-      chk("c4 stop flip", c4st.actlist[0], ACTY_DEPART);
-      chk("c4 stop len", c4st.actlist.length, 1);
-      chk("c4 stop delay", c4st.delay, 0);
-      removetrain(c4s);
-
-      // C5: DEPART gate (ok/not-yet/red), PASS, wrong-way vs control
-      const c5d = createtrain("C5D", DIR_DN, 100);
-      const c5b = mkTtb("C5B");
-      ttaddline(c5b, 40000, ACTY_DEPART, "", "", "", "", "");
-      c5d.timetable = c5b;
-      placetrain(c5d, cc9012, 100);
-      sg9012dn.aspect = SIG_ASPECT_GREEN;
-      c5d.speed = 40;
-      await updatetrain(c5d);
-      chk("c5 dep clear", c5b.actlist.length, 0);
-      chk("c5 dep delay", c5b.delay, 53);     // floor((43200-40000)/60)
-      chk("c5 dep speed", c5d.speed, 40);
-      removetrain(c5d);                       // n=1 for the checks below
-      // not-yet: ttime > time -> hold, keep line
-      const c5n = createtrain("C5N", DIR_DN, 100);
-      const c5nt = mkTtb("C5NT");
-      ttaddline(c5nt, 13 * 3600, ACTY_DEPART, "", "", "", "", "");
-      c5n.timetable = c5nt;
-      placetrain(c5n, cc9012, 100);
-      sg9012dn.aspect = SIG_ASPECT_GREEN;
-      await updatetrain(c5n);
-      chk("c5 ny speed", c5n.speed, 0);
-      chk("c5 ny keep", c5nt.actlist.length, 1);
-      chk("c5 ny timered", c5n.timered, 0);
-      removetrain(c5n);
-      // red: due but signal red -> timered 120, keep line (remove before expiry)
-      const c5r = createtrain("C5R", DIR_DN, 100);
-      const c5rt = mkTtb("C5RT");
-      ttaddline(c5rt, 11 * 3600 + 6 * 60, ACTY_DEPART, "", "", "", "", "");
-      c5r.timetable = c5rt;
-      placetrain(c5r, cc9012, 100);
-      sg9012dn.aspect = SIG_ASPECT_RED;
-      await updatetrain(c5r);
-      chk("c5 red speed", c5r.speed, 0);
-      chk("c5 red timered", c5r.timered, 118);
-      chk("c5 red keep", c5rt.actlist.length, 1);
-      removetrain(c5r);
-      // PASS: platform name -> delay + clear (no dist gate)
-      const c5p = createtrain("C5P", DIR_DN, 100);
-      const c5pt = mkTtb("C5PT");
-      ttaddline(c5pt, 11 * 3600, ACTY_PASS, "Gv noord", "", "", "", "");
-      c5p.timetable = c5pt;
-      placetrain(c5p, cc9012, 100);
-      await updatetrain(c5p);
-      chk("c5 pass clear", c5pt.actlist.length, 0);
-      chk("c5 pass delay", c5pt.delay, 60);
-      removetrain(c5p);
-      // wrong-way: arg5 names a different circuit, dist>=20 -> caution only
-      const c5w = createtrain("C5W", DIR_DN, 100);
-      const c5wt = mkTtb("C5WT");
-      ttaddline(c5wt, 11 * 3600, ACTY_ARRIVE, "NOWHERE", "", "", "", "GvND1");
-      c5w.timetable = c5wt;
-      placetrain(c5w, ccnd, 400);
-      c5w.speed = 50;
-      await updatetrain(c5w);
-      chk("c5 wrong speed", c5w.speed, 40);   // SPEED_CAUTION, no call
-      chk("c5 wrong keep", c5wt.actlist.length, 1);
-      chk("c5 wrong wait", c5w.waittime, 0);
-      // control: arg5 empty -> no wrong-way, accel from speedlim 80
-      c5wt.arg5list[0] = "";
-      c5w.speed = 50;
-      await updatetrain(c5w);
-      chk("c5 ctrl speed", c5w.speed, 51.5);  // 50 + 1.5
-      removetrain(c5w);
-      chk("c5 nd free", ccnd.state, STATE_FREE);
-      chk("c5 nd unlock", ccnd.lockedbydirlock, 0);
-
-      // C6: LEAVE gate, REVERSE flip+wait, WF1 hold, JOIN merge, unknown act
-      const c6l = createtrain("C6L", DIR_DN, 100);
-      const c6b = mkTtb("C6B");
-      ttaddline(c6b, 0, ACTY_LEAVE, "", "WRONG", "", "", "");
-      c6l.timetable = c6b;
-      placetrain(c6l, cc9012, 100);
-      await updatetrain(c6l);
-      chk("c6 leave keep", c6b.actlist.length, 1);
-      c6b.arg2list[0] = "901.2";              // UPPER$(circ.name) match
-      await updatetrain(c6l);
-      chk("c6 leave clear", c6b.actlist.length, 0);
-      removetrain(c6l);
-      // REVERSE: flip + TIME_REVERSE wait, then clear when waittime hits 0
-      const c6v = createtrain("C6V", DIR_DN, 100);
-      const c6rt = mkTtb("C6RT");
-      ttaddline(c6rt, 0, ACTY_REVERSE, "", "", "", "", "");
-      c6v.timetable = c6rt;
-      placetrain(c6v, cc9012, 300);           // pos 300, LEN 100
-      await updatetrain(c6v);
-      chk("c6 rev dir", c6v.dir, DIR_UP);
-      chk("c6 rev pos", c6v.circuitposlist[0], 110); // 510-300-100
-      chk("c6 rev act", c6rt.actlist[0], ACTY_REVERSE_WAIT);
-      chk("c6 rev wait", c6v.waittime, TIME_REVERSE - 1);
-      chk("c6 rev speed", c6v.speed, 0);
-      c6v.waittime = 0;
-      await updatetrain(c6v);
-      chk("c6 rev clear", c6rt.actlist.length, 0);
-      removetrain(c6v);
-      // WAIT_FOR_INSTRUCTIONS holds speed 0, keeps line
-      const c6w = createtrain("C6W", DIR_DN, 100);
-      const c6wt = mkTtb("C6WT");
-      ttaddline(c6wt, 0, ACTY_WAIT_FOR_INSTRUCTIONS, "", "", "", "", "");
-      c6w.timetable = c6wt;
-      placetrain(c6w, cc9012, 100);
-      await updatetrain(c6w);
-      chk("c6 wf1 speed", c6w.speed, 0);
-      chk("c6 wf1 keep", c6wt.actlist.length, 1);
-      removetrain(c6w);
-      // JOIN: closetotrain on 230T -> merge lengths, JOIN_WAIT, drop other
-      const c6j = createtrain("C6J", DIR_DN, 10);
-      const c6o = createtrain("C6O", DIR_DN, 10);
-      const c6jt = mkTtb("C6JT");
-      ttaddline(c6jt, 0, ACTY_JOIN, "", "", "", "", "");
-      c6j.timetable = c6jt;
-      placetrain(c6j, cc230, 42);
-      placetrain(c6o, cc230, 30);
-      await updatetrain(c6j);
-      chk("c6 join len", c6j.length, 20);
-      chk("c6 join pos", c6j.circuitposlist[0], 32); // 55-(42-(30+10))+...
-      chk("c6 join dir", c6j.dir, DIR_DN);
-      chk("c6 join other", trainlist.indexOf(c6o), -1);
-      chk("c6 join act", c6jt.actlist[0], ACTY_JOIN_WAIT);
-      chk("c6 join wait", c6j.waittime, TIME_JOIN - 1);
-      chk("c6 join nt", cc230.numtrains, 1);
-      c6j.waittime = 0;
-      await updatetrain(c6j);
-      chk("c6 join clear", c6jt.actlist.length, 0);
-      removetrain(c6j);
-      chk("c6 join free", cc230.state, STATE_FREE);
-      // unknown acty falls through to ttclearline + speedlim accel
-      const c6u = createtrain("C6U", DIR_DN, 100);
-      const c6ut = mkTtb("C6UT");
-      ttaddline(c6ut, 0, 999, "X", "Y", "Z", "", "");
-      c6u.timetable = c6ut;
-      placetrain(c6u, cc9012, 100);
-      c6u.speed = 30;
-      await updatetrain(c6u);
-      chk("c6 unk clear", c6ut.actlist.length, 0);
-      chk("c6 unk accel", c6u.speed, 31.5);   // 30 + 1.5
-      removetrain(c6u);
-      // JOIN_PASSIVE: hold speed 0, keep line
-      const c6p = createtrain("C6P", DIR_DN, 100);
-      const c6pt = mkTtb("C6PT");
-      ttaddline(c6pt, 0, ACTY_JOIN_PASSIVE, "", "", "", "", "");
-      c6p.timetable = c6pt;
-      placetrain(c6p, cc9012, 100);
-      await updatetrain(c6p);
-      chk("c6 jp speed", c6p.speed, 0);
-      chk("c6 jp keep", c6pt.actlist.length, 1);
-      removetrain(c6p);
-
-      // C7: ACTY_SETROUTE with no signal ahead. 349T dir UP walks
-      // 349B (basedir UP -> BASE 342AT) -> 342AT -> 351A (basedir DN ->
-      // tgt NOR -> 342BT) -> 342BT UP = TBD_Gv_Gvmw3 (unlinked -> null);
-      // none of those has a signal, so the line is kept and gIPRINTs.
-      const cc349t = getcircuitbyname("349T");
-      chk("c7 chain 349T", cc349t !== null, true);
-      const c7t = createtrain("C7", DIR_UP, 100);
-      const c7tt = mkTtb("C7T");
-      ttaddline(c7tt, 0, ACTY_SETROUTE, "301", "", "", "", "");
-      c7t.timetable = c7tt;
-      placetrain(c7t, cc349t, 100);           // body fits on 349T (310)
-      await updatetrain(c7t);
-      chk("c7 ip", tmIps.pop(), "Cannot set route, no next signal!");
-      chk("c7 ips", tmIps.length, 0);
-      chk("c7 keep", c7tt.actlist.length, 1);
-      chk("c7 silent", tmMsgs.length, 0);
-      removetrain(c7t);
-      chk("c7 free", cc349t.state, STATE_FREE);
-      // unknown end track: nextsig is found (sig232), setroute reports
-      // the not-found + cannot-set pair, then the line is cleared
-      const c7f = createtrain("C7F", DIR_UP, 100);
-      const c7ft = mkTtb("C7F");
-      ttaddline(c7ft, 0, ACTY_SETROUTE, "BAD", "", "", "", "");
-      c7f.timetable = c7ft;
-      placetrain(c7f, cc9012, 300);
-      await updatetrain(c7f);
-      chk("c7f msgs", tmMsgs.join("|"),
-          "C7F: 901 BAD R|Track BAD not found!|Train cannot set route!");
-      tmMsgs.length = 0;
-      chk("c7f clear", c7ft.actlist.length, 0);
-      removetrain(c7f);
-      chk("c7f free", cc9012.state, STATE_FREE);
-
-      // C8: closetotrain same-dir/opposite-dir, RESERVED spawn,
-      // jointrains geometry, updatedelay floor division
-      const c8a = createtrain("C8A", DIR_DN, 10);
-      const c8ao = createtrain("C8AO", DIR_DN, 10);
-      const c8at = mkTtb("C8AE");             // empty: speedlim target
-      c8a.timetable = c8at;
-      placetrain(c8a, cc230, 42);
-      placetrain(c8ao, cc230, 30);            // gap 42-(30+10)=2 < 5
-      c8a.speed = 40;
-      await updatetrain(c8a);
-      chk("c8 same speed", c8a.speed, 0);
-      chk("c8 same pos", c8a.circuitposlist[0], 42);
-      removetrain(c8ao);
-      c8a.speed = 0;
-      await updatetrain(c8a);                 // control: alone -> accel
-      chk("c8 alone accel", c8a.speed, 1.5);
-      removetrain(c8a);
-      chk("c8 same free", cc230.state, STATE_FREE);
-      const c8b = createtrain("C8B", DIR_DN, 10);
-      const c8bo = createtrain("C8BO", DIR_UP, 10);
-      const c8bt = mkTtb("C8BE");             // empty: speedlim target
-      c8b.timetable = c8bt;
-      placetrain(c8b, cc230, 26);
-      placetrain(c8bo, cc230, 30);            // 26-(55-30)=1 < 5
-      c8b.speed = 40;
-      await updatetrain(c8b);
-      chk("c8 opp speed", c8b.speed, 0);
-      chk("c8 opp pos", c8b.circuitposlist[0], 26);
-      removetrain(c8b);
-      removetrain(c8bo);
-      chk("c8 opp free", cc230.state, STATE_FREE);
-      // RESERVED + other dir -> Bad spawn; matching dir -> spawn. wd is
-      // zeroed before remove so leavecircuit skips the isreversing walk
-      // (pre-test value was 0, nothing else sets it on 232AT).
-      cc232.state = STATE_RESERVED;
-      cc232.workingdir = DIR_UP;
-      const c8r = createtrain("C8R", DIR_DN, 100);
-      const n8r = trainlist.length;
-      entertrain(c8r, cc232);
-      chk("c8 spawn ip", tmIps.pop(), "Bad spawn");
-      chk("c8 spawn ips", tmIps.length, 0);
-      chk("c8 spawn list", trainlist.length, n8r);
-      chk("c8 spawn reserved", cc232.state, STATE_RESERVED);
-      c8r.dir = DIR_UP;
-      entertrain(c8r, cc232);
-      chk("c8 spawn nt", cc232.numtrains, 1);
-      chk("c8 spawn blocked", cc232.state, STATE_BLOCKED);
-      cc232.workingdir = 0;
-      removetrain(c8r);
-      chk("c8 spawn free", cc232.state, STATE_FREE);
-      chk("c8 spawn wd", cc232.workingdir, 0);
-      // jointrains direct: reverse, lengthen, drop other, reverse back
-      const c8j = createtrain("C8J", DIR_DN, 10);
-      const c8jo = createtrain("C8JO", DIR_DN, 10);
-      placetrain(c8j, cc9012, 20);
-      placetrain(c8jo, cc9012, 30);
-      jointrains(c8j, c8jo);
-      chk("c8 join len", c8j.length, 20);
-      chk("c8 join pos", c8j.circuitposlist[0], 10); // 510-480-20
-      chk("c8 join dir", c8j.dir, DIR_DN);
-      chk("c8 join other", trainlist.indexOf(c8jo), -1);
-      chk("c8 join nt", cc9012.numtrains, 1);
-      removetrain(c8j);
-      chk("c8 join free", cc9012.state, STATE_FREE);
-      // updatedelay: INT(time-ttime)/60 as floor division (not trunc)
-      const c8dt = mkTtb("C8D");
-      ttaddline(c8dt, 39600, ACTY_ARRIVE, "", "", "", "", "");
-      updatedelay(c8dt);
-      chk("c8 delay 60", c8dt.delay, 60);
-      c8dt.timelist[0] = 43140;
-      updatedelay(c8dt);
-      chk("c8 delay 1", c8dt.delay, 1);
-      c8dt.timelist[0] = 43320;
-      updatedelay(c8dt);
-      chk("c8 delay -2", c8dt.delay, -2);
-      c8dt.timelist[0] = 43201;
-      updatedelay(c8dt);
-      chk("c8 delay floor", c8dt.delay, -1);  // trunc would give 0
-      c8dt.delay = 7;
-      c8dt.timelist[0] = TIME_NONE;
-      updatedelay(c8dt);
-      chk("c8 delay none", c8dt.delay, 7);
-
-      // C9: updatetrains round-robin, then restore the pristine state
-      // the console chunk below asserts (trains, circuits, spies, delta).
-      chk("c9 pre empty", trainlist.length, 0);
-      const c9a = createtrain("C9A", DIR_DN, 10);
-      const c9b = createtrain("C9B", DIR_DN, 10);
-      placetrain(c9a, cc230, 10);
-      placetrain(c9b, ccnd, 100);
-      chk("c9 listed", trainlist.length, 2);
-      cur_train = 0;
-      await updatetrains();
-      chk("c9 rr0", cur_train, 1);
-      await updatetrains();
-      chk("c9 rr1", cur_train, 2);
-      cur_train = 7;
-      await updatetrains();                   // 7 >= 2 -> wrap to 0
-      chk("c9 rr wrap", cur_train, 1);
-      removetrain(c9a);
-      removetrain(c9b);
-      chk("c9 empty", trainlist.length, 0);
-      cur_train = 3;
-      await updatetrains();                   // empty -> early return
-      chk("c9 empty keep", cur_train, 3);
-      cur_train = 0;
-      // delta=1000 sweeps every invalidated ttb (removetime 180), then
-      // the never-attached c9list survivors are removed explicitly.
-      delta = 1000;
-      await updatetimetables();
-      delta = 0.01;
-      for (let i = 0; i < c9list.length; i++) {
-        const tb = c9list[i];
-        if (ttblist.indexOf(tb) !== -1) await removetimetable(tb);
-      }
-      chk("c9 ttbs gone",
-          c9list.filter(tb => ttblist.indexOf(tb) !== -1).length, 0);
-      chk("c9 ttb pending",
-          ttblist.filter(tb => tb.removetime !== 0).length, 0);
-      chk("c9 trains", trainlist.length, 0);
-      chk("c9 901.1", cc9011.state, STATE_FREE);
-      chk("c9 901.2", cc9012.state, STATE_FREE);
-      chk("c9 232AT", cc232.state, STATE_FREE);
-      chk("c9 230T", cc230.state, STATE_FREE);
-      chk("c9 GvND1", ccnd.state, STATE_FREE);
-      chk("c9 237A", cc237.state, STATE_FREE);
-      chk("c9 unlock901", cc9011.lockedbydirlock, 0);
-      chk("c9 unlock nd", ccnd.lockedbydirlock, 0);
-      chk("c9 nt", cc9011.numtrains + cc9012.numtrains + cc232.numtrains +
-          cc230.numtrains + ccnd.numtrains + cc237.numtrains, 0);
-      sg9012dn.aspect = c4sv;                 // block-start aspect back
-      chk("c9 aspect", sg9012dn.aspect, c4sv);
-      chk("c9 cur_train", cur_train, 0);
-      chk("c9 delta", delta, 0.01);
-      chk("c9 spies", tmMsgs.length + tmIps.length, 0);
-    }
-
-    // ------------------------- console: Enter + route commands (CONSOLE.OPP
-    // processmessage fallback: every multi-token message is a route command).
-    // Spies above are still active; the route is set and cancelled again so
-    // the panel is pristine for the failure oracle below.
+// Console Enter driver (CONSOLE.OPP processmessage path): typed one
+// char at a time. Lives outside the DenHaagHS guard below because the
+// telephone block reuses it.
     const typeMsg = async (s) => {
       for (let ci = 0; ci < s.length; ci++) await updateconsole(s.charCodeAt(ci));
       await updateconsole(13);                    // Enter -> processmessage
     };
 
-    // unknown destination: console fallback -> setroute -> not-found message
-    await typeMsg("901 NOWHERE");
-    chk("cc not found", tmMsgs.pop(), "Track NOWHERE not found!");
-    chk("cc notfound ip", tmIps.length, 0);
-    chk("cc msg cleared", oplconsole.curmsg, "");
+    if (hasDenHaag) {
+      // --------------------------- train: TRAIN.OPP structure + placement
+      // DenHaagHS has no init.ttb: every circuit starts FREE, trainlist is
+      // empty. Chains used below (Gv.sub): 901.1 <-> 901.2 <-> 232AT <->
+      // 237A (dirlock group 901 covers 901.x only), 230T (no dirlock),
+      // GvND1 (dirlock ND, self only, LIM 80).
+      chk("trainlist start", trainlist.length, 0);
+      delta = 0.01; timerate = 2.0; time = 12 * 3600; cur_train = 0;
+      let nUpd = 0;
+      const cc9011 = getcircuitbyname("901.1");
+      const cc9012 = getcircuitbyname("901.2");
+      const cc232 = getcircuitbyname("232AT");
+      const cc237 = getjunctionbyname("237A");
+      const cc230 = getcircuitbyname("230T");
+      const ccnd = getcircuitbyname("GvND1");
+      const cc239 = getjunctionbyname("239");
+      const cc235b = getjunctionbyname("235B");
+      const cc234t = getcircuitbyname("234T");
+      const ccA234 = getcircuitbyname("A234T");
+      chk("chain 901.1", cc9011 !== null, true);
+      chk("chain 901.2", cc9012 !== null, true);
+      chk("chain 232AT", cc232 !== null, true);
+      chk("chain 237A", cc237 !== null, true);
+      chk("chain 230T", cc230 !== null, true);
+      chk("chain GvND1", ccnd !== null, true);
+      chk("chain 239", cc239 !== null, true);
+      chk("chain 235B", cc235b !== null, true);
+      chk("chain 234T", cc234t !== null, true);
+      chk("chain A234T", ccA234 !== null, true);
+      const sg9012dn = cc9012.signal[DIR_DN];       // 901.2Dn AUTO
+      const sg9011p = cc9011.signal[DIR_DN];        // 901.1Portal
+      const sgnd = ccnd.signal[DIR_DN];             // GvND1Dn AUTO
+      chk("sig 901.2Dn", sg9012dn !== null, true);
+      chk("sig 901.1Portal", sg9011p !== null, true);
+      chk("sig 901.1 no UP", cc9011.signal[DIR_UP], null);
+      chk("sig GvND1Dn", sgnd !== null, true);
 
-    // valid route: platform 901 (sig 232, MAN) -> track 301 (sig 306 on
-    // A234T); the walk runs 901.2 -> 232AT -> ... -> A234T (see Gv.sub).
-    // activateroute locks route[0..len-2] only (routeserver.opp:483): the
-    // start signal's own circuit 901.2 is never route-locked (a departing
-    // train must not block its own route) and dirlock group 901 stays
-    // untouched (no train on the panel). sig234 stays OFF too: the
-    // intermediate-signal switch is guarded by i > 0, so A234T ends up
-    // locked by sig232 itself.
-    const sig232 = getsignalbyname("232");
-    const sig306 = getsignalbyname("306");
-    const sig234 = getsignalbyname("234");
-    chk("cc sig232", sig232 !== null, true);
-    chk("cc sig306", sig306 !== null, true);
-    chk("cc sig234", sig234 !== null, true);
-    const s232p = sig232.state, s306p = sig306.state;   // pristine: MAN OFF
-    const s234p = sig234.state;
-    chk("cc pristine232", s232p, SIG_STATE_OFF);
-    await typeMsg("901 301");
-    chk("cc set silent", tmMsgs.length, 0);
-    chk("cc set start", sig232.state, SIG_STATE_ACTIVE);
-    chk("cc set 901.2 free", cc9012.state, STATE_FREE);
-    chk("cc set 901.2 lock", cc9012.lockedbysignal, null);
-    chk("cc set 232AT", cc232.state, STATE_RESERVED);
-    chk("cc set 232AT lock", cc232.lockedbysignal, sig232);
-    chk("cc set 237A", cc237.state, STATE_RESERVED);
-    chk("cc set 237A lock", cc237.lockedbysignal, sig232);
-    chk("cc set 237A tgt", cc237.tgt_dir, JN_DIR_NOR);
-    chk("cc set 235B", cc235b.state, STATE_RESERVED);
-    chk("cc set 235B lock", cc235b.lockedbysignal, sig232);
-    chk("cc set 235B tgt", cc235b.tgt_dir, JN_DIR_NOR);
-    chk("cc set 239", cc239.state, STATE_RESERVED);
-    chk("cc set 239 lock", cc239.lockedbysignal, sig232);
-    chk("cc set 239 tgt", cc239.tgt_dir, JN_DIR_ALT);
-    chk("cc set 234T", cc234t.state, STATE_RESERVED);
-    chk("cc set 234T lock", cc234t.lockedbysignal, sig232);
-    chk("cc set A234T", ccA234.state, STATE_RESERVED);
-    chk("cc set A234T lock", ccA234.lockedbysignal, sig232);
-    chk("cc set locklist", sig232.locklist.length, 6);
-    chk("cc set locklist head", sig232.locklist[0], cc232);
-    chk("cc set 901.1 free", cc9011.state, STATE_FREE);
-    chk("cc set 901.1 dirlock", cc9011.lockedbydirlock, 0);
-    chk("cc set end untouched", sig306.state, s306p);
-    chk("cc set 234 untouched", sig234.state, s234p);
+      const tmMsgs = [];
+      const tmPrint = printmessage;
+      printmessage = m => { tmMsgs.push(m); };
+      const tmIp = gIPRINT;
+      const tmIps = [];
+      gIPRINT = (txt, corner) => {
+        if (txt !== "") tmIps.push(txt);
+        return tmIp(txt, corner);
+      };
 
-    // Cancel typed the instant the route is set: getnextcircuit now walks
-    // junctions by the commanded tgt_dir (js/circuit.js, user decision
-    // 2026-11-18; original OPL reads the animated jn.dir - CIRCUIT.OPP:268,
-    // 275), so the walk finds 232BT even though point 239 has not started
-    // moving. Immediate path: start circuit 901.2 is never route-locked
-    // (FREE) -> release, no cancel timer; walk2 stops at A234T via signal
-    // 234 (the :669 as-is opposite-dir check). Junction tgt_dirs are NOT
-    // reset by cancelroute - intended (turnouts keep the last commanded
-    // position until commanded otherwise, user decision 2026-11-18).
-    await typeMsg("901 301 C");
-    chk("cc cancel silent", tmMsgs.length, 0);
-    chk("cc cancel start", sig232.state, SIG_STATE_OFF);
-    chk("cc cancel 901.2", cc9012.state, STATE_FREE);
-    chk("cc cancel 901.2 lock", cc9012.lockedbysignal, null);
-    chk("cc cancel 232AT", cc232.state, STATE_FREE);
-    chk("cc cancel 232AT lock", cc232.lockedbysignal, null);
-    chk("cc cancel 237A", cc237.state, STATE_FREE);
-    chk("cc cancel 237A lock", cc237.lockedbysignal, null);
-    chk("cc cancel 235B", cc235b.state, STATE_FREE);
-    chk("cc cancel 239", cc239.state, STATE_FREE);
-    chk("cc cancel 239 tgt kept", cc239.tgt_dir, JN_DIR_ALT);
-    chk("cc cancel 234T", cc234t.state, STATE_FREE);
-    chk("cc cancel 234T lock", cc234t.lockedbysignal, null);
-    chk("cc cancel A234T", ccA234.state, STATE_FREE);
-    chk("cc cancel A234T lock", ccA234.lockedbysignal, null);
-    chk("cc cancel 901.1", cc9011.state, STATE_FREE);
-    chk("cc cancel dirlock", cc9011.lockedbydirlock, 0);
-    chk("cc cancel end", sig306.state, s306p);
-    chk("cc cancel 234", sig234.state, s234p);
+      // createtrain: fields initialised, NOT yet in trainlist (entertrain)
+      const tstA = createtrain("AbC", DIR_DN, 200);
+      chk("ct name", tstA.name, "AbC");
+      chk("ct dir", tstA.dir, DIR_DN);
+      chk("ct length", tstA.length, 200);
+      chk("ct lists", tstA.circuitaddrlist.length + tstA.circuitposlist.length, 0);
+      chk("ct sigspeed", tstA.sigspeed, 0);
+      chk("ct ttb", tstA.timetable, null);
+      chk("ct zeroed", tstA.speed + tstA.waittime + tstA.timered +
+          tstA.canpasssignal, 0);
+      chk("ct not listed", trainlist.indexOf(tstA), -1);
 
-    // PING: Enter routes through the interpreter table (OPL_PROCS)
-    await typeMsg("PING");
-    chk("cc ping prompt", tmMsgs.pop(), "/Press enter...");
-    chk("cc ping interp", oplconsole.interpreter, "ping");
-    await typeMsg("PONG");
-    chk("cc ping pong", tmMsgs.pop(), "!PONG!");
-    chk("cc ping cleared", oplconsole.interpreter, "");
+      // entertrain: FREE circuit -> occupy, pos = circuit length, speed lim
+      entertrain(tstA, cc230);
+      chk("enter listed", trainlist.indexOf(tstA) !== -1, true);
+      chk("enter pos", tstA.circuitposlist[0], cc230.length);
+      chk("enter speed", tstA.speed, cc230.speedlim);
+      chk("enter blocked", cc230.state, STATE_BLOCKED);
+      chk("enter numtrains", cc230.numtrains, 1);
+      chk("enter workingdir", cc230.workingdir, DIR_DN);
 
-    // COMPARE header + match line (trainmgr2's tmgrcomparename is live)
-    await typeMsg("COMPARE A B");
-    chk("cc compare", tmMsgs.pop(), "/No match");
-    chk("cc compare head", tmMsgs.pop(), "/Compare A to B");
-    chk("cc compare more", tmMsgs.length, 0);
-    await typeMsg("COMPARE 857 8##");
-    chk("cc compare match", tmMsgs.pop(), "/Match!");
-    chk("cc compare match head", tmMsgs.pop(), "/Compare 857 to 8##");
-    chk("cc compare match more", tmMsgs.length, 0);
+      // bad spawn: BLOCKED circuit -> gIPRINT + return, list untouched
+      const tstB = createtrain("BAD", DIR_DN, 100);
+      const nBad = trainlist.length;
+      entertrain(tstB, cc230);
+      chk("bad spawn msg", tmIps.pop(), "Bad spawn");
+      chk("bad spawn list", trainlist.length, nBad);
+      chk("bad spawn absent", trainlist.indexOf(tstB), -1);
 
-    // DAY renders the day string (tmgrtimetabledaystring)
-    await typeMsg("DAY 1");
-    chk("cc day", tmMsgs.pop(), "Ma");
-    // no space -> display ttb: DenHaagHS has no index.ttb, so
-    // tmgrloadpretrain returns NULL and the caller's deref panics - the
-    // latent source bug kept literal (trainmgr2.opp:92 / :272).
-    let ccDispErr = null;
-    const ccTtbBase = ttblist.length;
-    try { await typeMsg("NOSUCHTRAIN"); } catch (e) { ccDispErr = e; }
-    chk("cc display null deref", ccDispErr instanceof TypeError, true);
-    chk("cc display silent", tmMsgs.length, 0);
-    // createtimetable already registered the ttb before index.ttb failed to
-    // open - the source leaks it on the NULL return too (trainmgr2.opp:291).
-    chk("cc display ttb leaked", ttblist.length, ccTtbBase + 1);
-    chk("cc display msg kept", oplconsole.curmsg, "NOSUCHTRAIN"); // panic aborts before the clear
-    oplconsole.curmsg = "";                        // resume the following tests
-    await typeMsg("P");                            // 903a absent on DenHaagHS
-    chk("cc p silent", tmMsgs.length + tmIps.length, 0);
-    chk("cc p no train", trainlist.length, 0);
-    await typeMsg("L");                            // no TEST train
-    chk("cc l silent", tmMsgs.length + tmIps.length, 0);
+      // gettrainbyname: case-insensitive via UPPER$, miss -> null
+      chk("byname hit", gettrainbyname("abc"), tstA);
+      chk("byname case", gettrainbyname("ABC"), tstA);
+      chk("byname miss", gettrainbyname("NOPE"), null);
 
-    // release the spies for the phases below
-    printmessage = tmPrint;
-    gIPRINT = tmIp;
-    gIPRINT("");
+      // removetrain: leaves circuits + trainlist, invalidates timetable
+      const ttbT1 = createtimetable("RMV");
+      tstA.timetable = ttbT1;
+      removetrain(tstA);
+      chk("rm listed", trainlist.indexOf(tstA), -1);
+      chk("rm free", cc230.state, STATE_FREE);
+      chk("rm numtrains", cc230.numtrains, 0);
+      chk("rm ttb", ttbT1.removetime, TIME_TTB_REMAIN);
+
+      // placetrain: dist = nose-to-end; body walks getnext(oppositedir)
+      // while it does not fit: 901.2 (510) + 232AT (80) + 237A (10) = 500
+      const tstC = createtrain("SPAN", DIR_DN, 500);
+      placetrain(tstC, cc9012, 100);
+      chk("span circuits", tstC.circuitaddrlist.map(c => c.name).join(","),
+          "901.2,232AT,237A");
+      chk("span pos0", tstC.circuitposlist[0], 100);
+      chk("span pos1", tstC.circuitposlist[1], -410);
+      chk("span pos2", tstC.circuitposlist[2], -490);
+      chk("span listed", trainlist.indexOf(tstC) !== -1, true);
+      chk("span dirlock 901.1", cc9011.lockedbydirlock !== 0, true);
+      removetrain(tstC);
+      chk("span free 901.2", cc9012.state, STATE_FREE);
+      chk("span free 901.1", cc9011.state, STATE_FREE);
+      chk("span unlock 901.1", cc9011.lockedbydirlock, 0);
+      chk("span free 232AT", cc232.state, STATE_FREE);
+      chk("span free 237A", cc237.state, STATE_FREE);
+      chk("span empty", trainlist.length, 0);
+
+      // --------------------------- train: C2-C9 length/reverse/speed/timetable
+      // /setroute/closetotrain/round-robin (TRAIN.OPP updatetrain et al).
+      // Bare block: const names below must not collide with the outer try
+      // scope (sig232, typeMsg, ...). delta=1 makes the arithmetic exact
+      // (accel 1.5n, waittime -n, timered -2n, movement speed/3.6 per tick);
+      // restore delta=0.01 at the end. Spies above stay active. Always
+      // placetrain (no workingdir -> leavecircuit skips the isreversing
+      // unlock walk) except the explicit entertrain RESERVED test.
+      {
+        delta = 1;
+        const c4sv = sg9012dn.aspect;          // restored in C9
+        const c9list = [];                     // every ttb created below
+        const mkTtb = name => {
+          const tb = createtimetable(name);
+          c9list.push(tb);
+          return tb;
+        };
+
+        // C2: changetrainlength shorten/lengthen + reversetrain
+        const c2t = createtrain("C2", DIR_DN, 500);
+        placetrain(c2t, cc9012, 100);          // 901.2,232AT,237A (span above)
+        changetrainlength(c2t, 100);            // drop 237A + 232AT
+        chk("c2 short list", c2t.circuitaddrlist.map(c => c.name).join(","), "901.2");
+        chk("c2 short pos", c2t.circuitposlist[0], 100);
+        chk("c2 short 232", cc232.state, STATE_FREE);
+        chk("c2 short 237", cc237.state, STATE_FREE);
+        changetrainlength(c2t, 450);            // re-add 232AT
+        chk("c2 long list", c2t.circuitaddrlist.map(c => c.name).join(","),
+            "901.2,232AT");
+        chk("c2 long pos1", c2t.circuitposlist[1], -410);
+        chk("c2 long blocked", cc232.state, STATE_BLOCKED);
+        chk("c2 long nt", cc232.numtrains, 1);
+        removetrain(c2t);
+        chk("c2 rm 901.2", cc9012.state, STATE_FREE);
+        chk("c2 rm 232", cc232.state, STATE_FREE);
+        chk("c2 rm unlock", cc9011.lockedbydirlock, 0);
+        const c2r = createtrain("C2R", DIR_DN, 500);
+        placetrain(c2r, cc9012, 100);
+        reversetrain(c2r);
+        chk("c2 rev dir", c2r.dir, DIR_UP);
+        chk("c2 rev list", c2r.circuitaddrlist.map(c => c.name).join(","),
+            "237A,232AT,901.2");
+        chk("c2 rev pos", c2r.circuitposlist.join(","), "0,-10,-90");
+        removetrain(c2r);
+        chk("c2 rev free", cc9012.state + cc232.state + cc237.state + cc9011.state, 0);
+
+        // C3: no-ttb / empty-ttb speed + waittime countdown + decel snap
+        const c3t = createtrain("C3", DIR_DN, 100);
+        entertrain(c3t, cc230);                // pos = LEN 55, speed 40
+        await updatetrain(c3t);                // no timetable -> speed 0
+        chk("c3 nottb speed", c3t.speed, 0);
+        chk("c3 nottb pos", c3t.circuitposlist[0], 55);
+        c3t.timetable = mkTtb("C3E");           // empty: keep speedlim target
+        await updatetrain(c3t);
+        chk("c3 empty accel", c3t.speed, 1.5);
+        chk("c3 empty moved", c3t.circuitposlist[0] < 55, true);
+        c3t.waittime = TIME_MIN_WAIT;
+        await updatetrain(c3t);
+        chk("c3 wait tick", c3t.waittime, TIME_MIN_WAIT - 1);
+        chk("c3 wait speed", c3t.speed, 0);
+        c3t.waittime = 0;
+        c3t.speed = 100;
+        await updatetrain(c3t);                // snap down to 230T LIM 40
+        chk("c3 decel", c3t.speed, 40);
+        cc230.workingdir = 0;                  // skip isreversing on remove
+        removetrain(c3t);
+        chk("c3 free", cc230.state, STATE_FREE);
+        const c3z = createtrain("C3Z", DIR_DN, 100);
+        trainlist = addptrlist(trainlist, c3z);
+        await updatetrain(c3z);                // empty list -> auto-remove
+        chk("c3 empty gone", trainlist.indexOf(c3z), -1);
+
+        // C4: red watch timered, green release, boundary cross sigspeed,
+        // ARRIVE delay+clear, STOP -> DEPART flip
+        const c4t = createtrain("C4", DIR_DN, 100);
+        c4t.timetable = mkTtb("C4B");           // empty: speedlim target
+        placetrain(c4t, cc9012, 10);            // dist 10 < 20
+        sg9012dn.aspect = SIG_ASPECT_RED;
+        await updatetrain(c4t);
+        chk("c4 red speed", c4t.speed, 0);
+        chk("c4 red timered", c4t.timered, 118); // 120 - 1*2*1
+        chk("c4 red pos", c4t.circuitposlist[0], 10);
+        sg9012dn.aspect = SIG_ASPECT_GREEN;
+        await updatetrain(c4t);
+        chk("c4 green timered", c4t.timered, 0);
+        chk("c4 green accel", c4t.speed, 1.5);
+        chk("c4 green moved", c4t.circuitposlist[0] < 10, true);
+        removetrain(c4t);
+        // cross: preset pos<0 + YELLOW -> sigspeed 40, enter 901.1.
+        // No timetable on purpose: with an empty ttb the speed target is
+        // speedlim and the train would accel 1.5 and move pos before the
+        // cross, so the new pos would not be exactly LEN-1 = 299.
+        const c4x = createtrain("C4X", DIR_DN, 100);
+        placetrain(c4x, cc9012, 10);
+        c4x.circuitposlist[0] = -1;
+        c4x.canpasssignal = 1;
+        sg9012dn.aspect = SIG_ASPECT_YELLOW;
+        await updatetrain(c4x);                 // movement then cross
+        chk("c4 cross sigspeed", c4x.sigspeed, 40);
+        chk("c4 cross canpass", c4x.canpasssignal, 0);
+        chk("c4 cross front", c4x.circuitaddrlist[0].name, "901.1");
+        chk("c4 cross pos", c4x.circuitposlist[0], 299); // 300 - 1
+        chk("c4 cross len", c4x.circuitaddrlist.length, 2);
+        // second cross: GREEN portal on 901.1 -> sigspeed 0, no next circuit
+        c4x.circuitposlist[0] = -1;
+        c4x.canpasssignal = 1;
+        sg9011p.aspect = SIG_ASPECT_GREEN;
+        await updatetrain(c4x);
+        chk("c4 cross2 sigspeed", c4x.sigspeed, 0);
+        chk("c4 cross2 front", c4x.circuitaddrlist[0].name, "901.1");
+        chk("c4 cross2 len", c4x.circuitaddrlist.length, 2);
+        removetrain(c4x);
+        chk("c4 free", cc9011.state + cc9012.state, 0);
+        chk("c4 unlock", cc9011.lockedbydirlock, 0);
+        chk("c4 nt", cc9011.numtrains + cc9012.numtrains, 0);
+        // ARRIVE: platform match, dist<20 -> waittime + delay + clear
+        const c4a = createtrain("C4A", DIR_DN, 100);
+        const c4at = mkTtb("C4AT");
+        ttaddline(c4at, 11 * 3600, ACTY_ARRIVE, "Gv noord", "", "", "", "");
+        c4a.timetable = c4at;
+        placetrain(c4a, cc9012, 10);
+        await updatetrain(c4a);
+        chk("c4 arrive wait", c4a.waittime, TIME_MIN_WAIT - 1);
+        chk("c4 arrive clear", c4at.actlist.length, 0);
+        chk("c4 arrive delay", c4at.delay, 60);  // (43200-39600)/60
+        removetrain(c4a);
+        // STOP: platform match -> flip head to DEPART, keep line
+        const c4s = createtrain("C4S", DIR_DN, 100);
+        const c4st = mkTtb("C4ST");
+        ttaddline(c4st, 11 * 3600, ACTY_STOP, "Gv noord", "", "", "", "");
+        c4s.timetable = c4st;
+        placetrain(c4s, cc9012, 10);
+        await updatetrain(c4s);
+        chk("c4 stop wait", c4s.waittime, TIME_MIN_WAIT - 1);
+        chk("c4 stop flip", c4st.actlist[0], ACTY_DEPART);
+        chk("c4 stop len", c4st.actlist.length, 1);
+        chk("c4 stop delay", c4st.delay, 0);
+        removetrain(c4s);
+
+        // C5: DEPART gate (ok/not-yet/red), PASS, wrong-way vs control
+        const c5d = createtrain("C5D", DIR_DN, 100);
+        const c5b = mkTtb("C5B");
+        ttaddline(c5b, 40000, ACTY_DEPART, "", "", "", "", "");
+        c5d.timetable = c5b;
+        placetrain(c5d, cc9012, 100);
+        sg9012dn.aspect = SIG_ASPECT_GREEN;
+        c5d.speed = 40;
+        await updatetrain(c5d);
+        chk("c5 dep clear", c5b.actlist.length, 0);
+        chk("c5 dep delay", c5b.delay, 53);     // floor((43200-40000)/60)
+        chk("c5 dep speed", c5d.speed, 40);
+        removetrain(c5d);                       // n=1 for the checks below
+        // not-yet: ttime > time -> hold, keep line
+        const c5n = createtrain("C5N", DIR_DN, 100);
+        const c5nt = mkTtb("C5NT");
+        ttaddline(c5nt, 13 * 3600, ACTY_DEPART, "", "", "", "", "");
+        c5n.timetable = c5nt;
+        placetrain(c5n, cc9012, 100);
+        sg9012dn.aspect = SIG_ASPECT_GREEN;
+        await updatetrain(c5n);
+        chk("c5 ny speed", c5n.speed, 0);
+        chk("c5 ny keep", c5nt.actlist.length, 1);
+        chk("c5 ny timered", c5n.timered, 0);
+        removetrain(c5n);
+        // red: due but signal red -> timered 120, keep line (remove before expiry)
+        const c5r = createtrain("C5R", DIR_DN, 100);
+        const c5rt = mkTtb("C5RT");
+        ttaddline(c5rt, 11 * 3600 + 6 * 60, ACTY_DEPART, "", "", "", "", "");
+        c5r.timetable = c5rt;
+        placetrain(c5r, cc9012, 100);
+        sg9012dn.aspect = SIG_ASPECT_RED;
+        await updatetrain(c5r);
+        chk("c5 red speed", c5r.speed, 0);
+        chk("c5 red timered", c5r.timered, 118);
+        chk("c5 red keep", c5rt.actlist.length, 1);
+        removetrain(c5r);
+        // PASS: platform name -> delay + clear (no dist gate)
+        const c5p = createtrain("C5P", DIR_DN, 100);
+        const c5pt = mkTtb("C5PT");
+        ttaddline(c5pt, 11 * 3600, ACTY_PASS, "Gv noord", "", "", "", "");
+        c5p.timetable = c5pt;
+        placetrain(c5p, cc9012, 100);
+        await updatetrain(c5p);
+        chk("c5 pass clear", c5pt.actlist.length, 0);
+        chk("c5 pass delay", c5pt.delay, 60);
+        removetrain(c5p);
+        // wrong-way: arg5 names a different circuit, dist>=20 -> caution only
+        const c5w = createtrain("C5W", DIR_DN, 100);
+        const c5wt = mkTtb("C5WT");
+        ttaddline(c5wt, 11 * 3600, ACTY_ARRIVE, "NOWHERE", "", "", "", "GvND1");
+        c5w.timetable = c5wt;
+        placetrain(c5w, ccnd, 400);
+        c5w.speed = 50;
+        await updatetrain(c5w);
+        chk("c5 wrong speed", c5w.speed, 40);   // SPEED_CAUTION, no call
+        chk("c5 wrong keep", c5wt.actlist.length, 1);
+        chk("c5 wrong wait", c5w.waittime, 0);
+        // control: arg5 empty -> no wrong-way, accel from speedlim 80
+        c5wt.arg5list[0] = "";
+        c5w.speed = 50;
+        await updatetrain(c5w);
+        chk("c5 ctrl speed", c5w.speed, 51.5);  // 50 + 1.5
+        removetrain(c5w);
+        chk("c5 nd free", ccnd.state, STATE_FREE);
+        chk("c5 nd unlock", ccnd.lockedbydirlock, 0);
+
+        // C6: LEAVE gate, REVERSE flip+wait, WF1 hold, JOIN merge, unknown act
+        const c6l = createtrain("C6L", DIR_DN, 100);
+        const c6b = mkTtb("C6B");
+        ttaddline(c6b, 0, ACTY_LEAVE, "", "WRONG", "", "", "");
+        c6l.timetable = c6b;
+        placetrain(c6l, cc9012, 100);
+        await updatetrain(c6l);
+        chk("c6 leave keep", c6b.actlist.length, 1);
+        c6b.arg2list[0] = "901.2";              // UPPER$(circ.name) match
+        await updatetrain(c6l);
+        chk("c6 leave clear", c6b.actlist.length, 0);
+        removetrain(c6l);
+        // REVERSE: flip + TIME_REVERSE wait, then clear when waittime hits 0
+        const c6v = createtrain("C6V", DIR_DN, 100);
+        const c6rt = mkTtb("C6RT");
+        ttaddline(c6rt, 0, ACTY_REVERSE, "", "", "", "", "");
+        c6v.timetable = c6rt;
+        placetrain(c6v, cc9012, 300);           // pos 300, LEN 100
+        await updatetrain(c6v);
+        chk("c6 rev dir", c6v.dir, DIR_UP);
+        chk("c6 rev pos", c6v.circuitposlist[0], 110); // 510-300-100
+        chk("c6 rev act", c6rt.actlist[0], ACTY_REVERSE_WAIT);
+        chk("c6 rev wait", c6v.waittime, TIME_REVERSE - 1);
+        chk("c6 rev speed", c6v.speed, 0);
+        c6v.waittime = 0;
+        await updatetrain(c6v);
+        chk("c6 rev clear", c6rt.actlist.length, 0);
+        removetrain(c6v);
+        // WAIT_FOR_INSTRUCTIONS holds speed 0, keeps line
+        const c6w = createtrain("C6W", DIR_DN, 100);
+        const c6wt = mkTtb("C6WT");
+        ttaddline(c6wt, 0, ACTY_WAIT_FOR_INSTRUCTIONS, "", "", "", "", "");
+        c6w.timetable = c6wt;
+        placetrain(c6w, cc9012, 100);
+        await updatetrain(c6w);
+        chk("c6 wf1 speed", c6w.speed, 0);
+        chk("c6 wf1 keep", c6wt.actlist.length, 1);
+        removetrain(c6w);
+        // JOIN: closetotrain on 230T -> merge lengths, JOIN_WAIT, drop other
+        const c6j = createtrain("C6J", DIR_DN, 10);
+        const c6o = createtrain("C6O", DIR_DN, 10);
+        const c6jt = mkTtb("C6JT");
+        ttaddline(c6jt, 0, ACTY_JOIN, "", "", "", "", "");
+        c6j.timetable = c6jt;
+        placetrain(c6j, cc230, 42);
+        placetrain(c6o, cc230, 30);
+        await updatetrain(c6j);
+        chk("c6 join len", c6j.length, 20);
+        chk("c6 join pos", c6j.circuitposlist[0], 32); // 55-(42-(30+10))+...
+        chk("c6 join dir", c6j.dir, DIR_DN);
+        chk("c6 join other", trainlist.indexOf(c6o), -1);
+        chk("c6 join act", c6jt.actlist[0], ACTY_JOIN_WAIT);
+        chk("c6 join wait", c6j.waittime, TIME_JOIN - 1);
+        chk("c6 join nt", cc230.numtrains, 1);
+        c6j.waittime = 0;
+        await updatetrain(c6j);
+        chk("c6 join clear", c6jt.actlist.length, 0);
+        removetrain(c6j);
+        chk("c6 join free", cc230.state, STATE_FREE);
+        // unknown acty falls through to ttclearline + speedlim accel
+        const c6u = createtrain("C6U", DIR_DN, 100);
+        const c6ut = mkTtb("C6UT");
+        ttaddline(c6ut, 0, 999, "X", "Y", "Z", "", "");
+        c6u.timetable = c6ut;
+        placetrain(c6u, cc9012, 100);
+        c6u.speed = 30;
+        await updatetrain(c6u);
+        chk("c6 unk clear", c6ut.actlist.length, 0);
+        chk("c6 unk accel", c6u.speed, 31.5);   // 30 + 1.5
+        removetrain(c6u);
+        // JOIN_PASSIVE: hold speed 0, keep line
+        const c6p = createtrain("C6P", DIR_DN, 100);
+        const c6pt = mkTtb("C6PT");
+        ttaddline(c6pt, 0, ACTY_JOIN_PASSIVE, "", "", "", "", "");
+        c6p.timetable = c6pt;
+        placetrain(c6p, cc9012, 100);
+        await updatetrain(c6p);
+        chk("c6 jp speed", c6p.speed, 0);
+        chk("c6 jp keep", c6pt.actlist.length, 1);
+        removetrain(c6p);
+
+        // C7: ACTY_SETROUTE with no signal ahead. 349T dir UP walks
+        // 349B (basedir UP -> BASE 342AT) -> 342AT -> 351A (basedir DN ->
+        // tgt NOR -> 342BT) -> 342BT UP = TBD_Gv_Gvmw3 (unlinked -> null);
+        // none of those has a signal, so the line is kept and gIPRINTs.
+        const cc349t = getcircuitbyname("349T");
+        chk("c7 chain 349T", cc349t !== null, true);
+        const c7t = createtrain("C7", DIR_UP, 100);
+        const c7tt = mkTtb("C7T");
+        ttaddline(c7tt, 0, ACTY_SETROUTE, "301", "", "", "", "");
+        c7t.timetable = c7tt;
+        placetrain(c7t, cc349t, 100);           // body fits on 349T (310)
+        await updatetrain(c7t);
+        chk("c7 ip", tmIps.pop(), "Cannot set route, no next signal!");
+        chk("c7 ips", tmIps.length, 0);
+        chk("c7 keep", c7tt.actlist.length, 1);
+        chk("c7 silent", tmMsgs.length, 0);
+        removetrain(c7t);
+        chk("c7 free", cc349t.state, STATE_FREE);
+        // unknown end track: nextsig is found (sig232), setroute reports
+        // the not-found + cannot-set pair, then the line is cleared
+        const c7f = createtrain("C7F", DIR_UP, 100);
+        const c7ft = mkTtb("C7F");
+        ttaddline(c7ft, 0, ACTY_SETROUTE, "BAD", "", "", "", "");
+        c7f.timetable = c7ft;
+        placetrain(c7f, cc9012, 300);
+        await updatetrain(c7f);
+        chk("c7f msgs", tmMsgs.join("|"),
+            "C7F: 901 BAD R|Track BAD not found!|Train cannot set route!");
+        tmMsgs.length = 0;
+        chk("c7f clear", c7ft.actlist.length, 0);
+        removetrain(c7f);
+        chk("c7f free", cc9012.state, STATE_FREE);
+
+        // C8: closetotrain same-dir/opposite-dir, RESERVED spawn,
+        // jointrains geometry, updatedelay floor division
+        const c8a = createtrain("C8A", DIR_DN, 10);
+        const c8ao = createtrain("C8AO", DIR_DN, 10);
+        const c8at = mkTtb("C8AE");             // empty: speedlim target
+        c8a.timetable = c8at;
+        placetrain(c8a, cc230, 42);
+        placetrain(c8ao, cc230, 30);            // gap 42-(30+10)=2 < 5
+        c8a.speed = 40;
+        await updatetrain(c8a);
+        chk("c8 same speed", c8a.speed, 0);
+        chk("c8 same pos", c8a.circuitposlist[0], 42);
+        removetrain(c8ao);
+        c8a.speed = 0;
+        await updatetrain(c8a);                 // control: alone -> accel
+        chk("c8 alone accel", c8a.speed, 1.5);
+        removetrain(c8a);
+        chk("c8 same free", cc230.state, STATE_FREE);
+        const c8b = createtrain("C8B", DIR_DN, 10);
+        const c8bo = createtrain("C8BO", DIR_UP, 10);
+        const c8bt = mkTtb("C8BE");             // empty: speedlim target
+        c8b.timetable = c8bt;
+        placetrain(c8b, cc230, 26);
+        placetrain(c8bo, cc230, 30);            // 26-(55-30)=1 < 5
+        c8b.speed = 40;
+        await updatetrain(c8b);
+        chk("c8 opp speed", c8b.speed, 0);
+        chk("c8 opp pos", c8b.circuitposlist[0], 26);
+        removetrain(c8b);
+        removetrain(c8bo);
+        chk("c8 opp free", cc230.state, STATE_FREE);
+        // RESERVED + other dir -> Bad spawn; matching dir -> spawn. wd is
+        // zeroed before remove so leavecircuit skips the isreversing walk
+        // (pre-test value was 0, nothing else sets it on 232AT).
+        cc232.state = STATE_RESERVED;
+        cc232.workingdir = DIR_UP;
+        const c8r = createtrain("C8R", DIR_DN, 100);
+        const n8r = trainlist.length;
+        entertrain(c8r, cc232);
+        chk("c8 spawn ip", tmIps.pop(), "Bad spawn");
+        chk("c8 spawn ips", tmIps.length, 0);
+        chk("c8 spawn list", trainlist.length, n8r);
+        chk("c8 spawn reserved", cc232.state, STATE_RESERVED);
+        c8r.dir = DIR_UP;
+        entertrain(c8r, cc232);
+        chk("c8 spawn nt", cc232.numtrains, 1);
+        chk("c8 spawn blocked", cc232.state, STATE_BLOCKED);
+        cc232.workingdir = 0;
+        removetrain(c8r);
+        chk("c8 spawn free", cc232.state, STATE_FREE);
+        chk("c8 spawn wd", cc232.workingdir, 0);
+        // jointrains direct: reverse, lengthen, drop other, reverse back
+        const c8j = createtrain("C8J", DIR_DN, 10);
+        const c8jo = createtrain("C8JO", DIR_DN, 10);
+        placetrain(c8j, cc9012, 20);
+        placetrain(c8jo, cc9012, 30);
+        jointrains(c8j, c8jo);
+        chk("c8 join len", c8j.length, 20);
+        chk("c8 join pos", c8j.circuitposlist[0], 10); // 510-480-20
+        chk("c8 join dir", c8j.dir, DIR_DN);
+        chk("c8 join other", trainlist.indexOf(c8jo), -1);
+        chk("c8 join nt", cc9012.numtrains, 1);
+        removetrain(c8j);
+        chk("c8 join free", cc9012.state, STATE_FREE);
+        // updatedelay: INT(time-ttime)/60 as floor division (not trunc)
+        const c8dt = mkTtb("C8D");
+        ttaddline(c8dt, 39600, ACTY_ARRIVE, "", "", "", "", "");
+        updatedelay(c8dt);
+        chk("c8 delay 60", c8dt.delay, 60);
+        c8dt.timelist[0] = 43140;
+        updatedelay(c8dt);
+        chk("c8 delay 1", c8dt.delay, 1);
+        c8dt.timelist[0] = 43320;
+        updatedelay(c8dt);
+        chk("c8 delay -2", c8dt.delay, -2);
+        c8dt.timelist[0] = 43201;
+        updatedelay(c8dt);
+        chk("c8 delay floor", c8dt.delay, -1);  // trunc would give 0
+        c8dt.delay = 7;
+        c8dt.timelist[0] = TIME_NONE;
+        updatedelay(c8dt);
+        chk("c8 delay none", c8dt.delay, 7);
+
+        // C9: updatetrains round-robin, then restore the pristine state
+        // the console chunk below asserts (trains, circuits, spies, delta).
+        chk("c9 pre empty", trainlist.length, 0);
+        const c9a = createtrain("C9A", DIR_DN, 10);
+        const c9b = createtrain("C9B", DIR_DN, 10);
+        placetrain(c9a, cc230, 10);
+        placetrain(c9b, ccnd, 100);
+        chk("c9 listed", trainlist.length, 2);
+        cur_train = 0;
+        await updatetrains();
+        chk("c9 rr0", cur_train, 1);
+        await updatetrains();
+        chk("c9 rr1", cur_train, 2);
+        cur_train = 7;
+        await updatetrains();                   // 7 >= 2 -> wrap to 0
+        chk("c9 rr wrap", cur_train, 1);
+        removetrain(c9a);
+        removetrain(c9b);
+        chk("c9 empty", trainlist.length, 0);
+        cur_train = 3;
+        await updatetrains();                   // empty -> early return
+        chk("c9 empty keep", cur_train, 3);
+        cur_train = 0;
+        // delta=1000 sweeps every invalidated ttb (removetime 180), then
+        // the never-attached c9list survivors are removed explicitly.
+        delta = 1000;
+        await updatetimetables();
+        delta = 0.01;
+        for (let i = 0; i < c9list.length; i++) {
+          const tb = c9list[i];
+          if (ttblist.indexOf(tb) !== -1) await removetimetable(tb);
+        }
+        chk("c9 ttbs gone",
+            c9list.filter(tb => ttblist.indexOf(tb) !== -1).length, 0);
+        chk("c9 ttb pending",
+            ttblist.filter(tb => tb.removetime !== 0).length, 0);
+        chk("c9 trains", trainlist.length, 0);
+        chk("c9 901.1", cc9011.state, STATE_FREE);
+        chk("c9 901.2", cc9012.state, STATE_FREE);
+        chk("c9 232AT", cc232.state, STATE_FREE);
+        chk("c9 230T", cc230.state, STATE_FREE);
+        chk("c9 GvND1", ccnd.state, STATE_FREE);
+        chk("c9 237A", cc237.state, STATE_FREE);
+        chk("c9 unlock901", cc9011.lockedbydirlock, 0);
+        chk("c9 unlock nd", ccnd.lockedbydirlock, 0);
+        chk("c9 nt", cc9011.numtrains + cc9012.numtrains + cc232.numtrains +
+            cc230.numtrains + ccnd.numtrains + cc237.numtrains, 0);
+        sg9012dn.aspect = c4sv;                 // block-start aspect back
+        chk("c9 aspect", sg9012dn.aspect, c4sv);
+        chk("c9 cur_train", cur_train, 0);
+        chk("c9 delta", delta, 0.01);
+        chk("c9 spies", tmMsgs.length + tmIps.length, 0);
+      }
+
+      // ------------------------- console: Enter + route commands (CONSOLE.OPP
+      // processmessage fallback: every multi-token message is a route command).
+      // Spies above are still active; the route is set and cancelled again so
+      // the panel is pristine for the failure oracle below.
+
+      // unknown destination: console fallback -> setroute -> not-found message
+      await typeMsg("901 NOWHERE");
+      chk("cc not found", tmMsgs.pop(), "Track NOWHERE not found!");
+      chk("cc notfound ip", tmIps.length, 0);
+      chk("cc msg cleared", oplconsole.curmsg, "");
+
+      // valid route: platform 901 (sig 232, MAN) -> track 301 (sig 306 on
+      // A234T); the walk runs 901.2 -> 232AT -> ... -> A234T (see Gv.sub).
+      // activateroute locks route[0..len-2] only (routeserver.opp:483): the
+      // start signal's own circuit 901.2 is never route-locked (a departing
+      // train must not block its own route) and dirlock group 901 stays
+      // untouched (no train on the panel). sig234 stays OFF too: the
+      // intermediate-signal switch is guarded by i > 0, so A234T ends up
+      // locked by sig232 itself.
+      const sig232 = getsignalbyname("232");
+      const sig306 = getsignalbyname("306");
+      const sig234 = getsignalbyname("234");
+      chk("cc sig232", sig232 !== null, true);
+      chk("cc sig306", sig306 !== null, true);
+      chk("cc sig234", sig234 !== null, true);
+      const s232p = sig232.state, s306p = sig306.state;   // pristine: MAN OFF
+      const s234p = sig234.state;
+      chk("cc pristine232", s232p, SIG_STATE_OFF);
+      await typeMsg("901 301");
+      chk("cc set silent", tmMsgs.length, 0);
+      chk("cc set start", sig232.state, SIG_STATE_ACTIVE);
+      chk("cc set 901.2 free", cc9012.state, STATE_FREE);
+      chk("cc set 901.2 lock", cc9012.lockedbysignal, null);
+      chk("cc set 232AT", cc232.state, STATE_RESERVED);
+      chk("cc set 232AT lock", cc232.lockedbysignal, sig232);
+      chk("cc set 237A", cc237.state, STATE_RESERVED);
+      chk("cc set 237A lock", cc237.lockedbysignal, sig232);
+      chk("cc set 237A tgt", cc237.tgt_dir, JN_DIR_NOR);
+      chk("cc set 235B", cc235b.state, STATE_RESERVED);
+      chk("cc set 235B lock", cc235b.lockedbysignal, sig232);
+      chk("cc set 235B tgt", cc235b.tgt_dir, JN_DIR_NOR);
+      chk("cc set 239", cc239.state, STATE_RESERVED);
+      chk("cc set 239 lock", cc239.lockedbysignal, sig232);
+      chk("cc set 239 tgt", cc239.tgt_dir, JN_DIR_ALT);
+      chk("cc set 234T", cc234t.state, STATE_RESERVED);
+      chk("cc set 234T lock", cc234t.lockedbysignal, sig232);
+      chk("cc set A234T", ccA234.state, STATE_RESERVED);
+      chk("cc set A234T lock", ccA234.lockedbysignal, sig232);
+      chk("cc set locklist", sig232.locklist.length, 6);
+      chk("cc set locklist head", sig232.locklist[0], cc232);
+      chk("cc set 901.1 free", cc9011.state, STATE_FREE);
+      chk("cc set 901.1 dirlock", cc9011.lockedbydirlock, 0);
+      chk("cc set end untouched", sig306.state, s306p);
+      chk("cc set 234 untouched", sig234.state, s234p);
+
+      // Cancel typed the instant the route is set: getnextcircuit now walks
+      // junctions by the commanded tgt_dir (js/circuit.js, user decision
+      // 2026-11-18; original OPL reads the animated jn.dir - CIRCUIT.OPP:268,
+      // 275), so the walk finds 232BT even though point 239 has not started
+      // moving. Immediate path: start circuit 901.2 is never route-locked
+      // (FREE) -> release, no cancel timer; walk2 stops at A234T via signal
+      // 234 (the :669 as-is opposite-dir check). Junction tgt_dirs are NOT
+      // reset by cancelroute - intended (turnouts keep the last commanded
+      // position until commanded otherwise, user decision 2026-11-18).
+      await typeMsg("901 301 C");
+      chk("cc cancel silent", tmMsgs.length, 0);
+      chk("cc cancel start", sig232.state, SIG_STATE_OFF);
+      chk("cc cancel 901.2", cc9012.state, STATE_FREE);
+      chk("cc cancel 901.2 lock", cc9012.lockedbysignal, null);
+      chk("cc cancel 232AT", cc232.state, STATE_FREE);
+      chk("cc cancel 232AT lock", cc232.lockedbysignal, null);
+      chk("cc cancel 237A", cc237.state, STATE_FREE);
+      chk("cc cancel 237A lock", cc237.lockedbysignal, null);
+      chk("cc cancel 235B", cc235b.state, STATE_FREE);
+      chk("cc cancel 239", cc239.state, STATE_FREE);
+      chk("cc cancel 239 tgt kept", cc239.tgt_dir, JN_DIR_ALT);
+      chk("cc cancel 234T", cc234t.state, STATE_FREE);
+      chk("cc cancel 234T lock", cc234t.lockedbysignal, null);
+      chk("cc cancel A234T", ccA234.state, STATE_FREE);
+      chk("cc cancel A234T lock", ccA234.lockedbysignal, null);
+      chk("cc cancel 901.1", cc9011.state, STATE_FREE);
+      chk("cc cancel dirlock", cc9011.lockedbydirlock, 0);
+      chk("cc cancel end", sig306.state, s306p);
+      chk("cc cancel 234", sig234.state, s234p);
+
+      // PING: Enter routes through the interpreter table (OPL_PROCS)
+      await typeMsg("PING");
+      chk("cc ping prompt", tmMsgs.pop(), "/Press enter...");
+      chk("cc ping interp", oplconsole.interpreter, "ping");
+      await typeMsg("PONG");
+      chk("cc ping pong", tmMsgs.pop(), "!PONG!");
+      chk("cc ping cleared", oplconsole.interpreter, "");
+
+      // COMPARE header + match line (trainmgr2's tmgrcomparename is live)
+      await typeMsg("COMPARE A B");
+      chk("cc compare", tmMsgs.pop(), "/No match");
+      chk("cc compare head", tmMsgs.pop(), "/Compare A to B");
+      chk("cc compare more", tmMsgs.length, 0);
+      await typeMsg("COMPARE 857 8##");
+      chk("cc compare match", tmMsgs.pop(), "/Match!");
+      chk("cc compare match head", tmMsgs.pop(), "/Compare 857 to 8##");
+      chk("cc compare match more", tmMsgs.length, 0);
+
+      // DAY renders the day string (tmgrtimetabledaystring)
+      await typeMsg("DAY 1");
+      chk("cc day", tmMsgs.pop(), "Ma");
+      // no space -> display ttb: DenHaagHS has no index.ttb, so
+      // tmgrloadpretrain returns NULL and the caller's deref panics - the
+      // latent source bug kept literal (trainmgr2.opp:92 / :272).
+      let ccDispErr = null;
+      const ccTtbBase = ttblist.length;
+      try { await typeMsg("NOSUCHTRAIN"); } catch (e) { ccDispErr = e; }
+      chk("cc display null deref", ccDispErr instanceof TypeError, true);
+      chk("cc display silent", tmMsgs.length, 0);
+      // createtimetable already registered the ttb before index.ttb failed to
+      // open - the source leaks it on the NULL return too (trainmgr2.opp:291).
+      chk("cc display ttb leaked", ttblist.length, ccTtbBase + 1);
+      chk("cc display msg kept", oplconsole.curmsg, "NOSUCHTRAIN"); // panic aborts before the clear
+      oplconsole.curmsg = "";                        // resume the following tests
+      await typeMsg("P");                            // 903a absent on DenHaagHS
+      chk("cc p silent", tmMsgs.length + tmIps.length, 0);
+      chk("cc p no train", trainlist.length, 0);
+      await typeMsg("L");                            // no TEST train
+      chk("cc l silent", tmMsgs.length + tmIps.length, 0);
+
+      // release the spies for the phases below
+      printmessage = tmPrint;
+      gIPRINT = tmIp;
+      gIPRINT("");
+    } else {
+      res.skipped.push(
+        "TRAIN/C2-C9/console DenHaagHS chunks (panel pruned 2026-12-01)");
+    }
 
     // ------------------------- telephone.opp: menu/answer/call/edit/setline
     // BEEP/PAUSE stubbed (ring cadence = BEEP 20/32 s = 625ms + PAUSE 30 =
