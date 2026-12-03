@@ -3,99 +3,63 @@
  *
  * Written by AI via opencode (agent: opencode/mimo-v2.6-flash-free).
  *
- * Lightweight HTML/JS dialog layer (user decision: not a port of OpoLua's
- * dialog.lua). Native <select>/<input>/buttons over the canvas; fidelity to
- * EPOC32 dialog chrome is deferred. OPL-facing d* / DIALOG semantics are
- * pinned from OpoLua (github.com/inseven/opolua - reference for behaviour):
- *   https://github.com/inseven/opolua/blob/main/LICENSE
+ * OPL dialog MODEL layer: d* constructors, DIALOG run loop, writebacks,
+ * result codes, button matching and dismiss-time validation. Rendering,
+ * focus, pen routing, the choice popup and the frame pump live in
+ * dlgview.js (EPOC32 canvas view). OpoLua is the reference for behaviour,
+ * translated rather than copied:
+ *   https://github.com/inseven/opolua/blob/main/LICENSE (MIT)
+ * Pinned semantics:
  * - writebacks run only when DIALOG result > 0 (dialog.lua:2725)
- * - Esc key -> result 0 (dialog.lua:2391); negative button keys and 27 also
+ * - Esc -> result 0 (dialog.lua:2414); negative button keys and 27 also
  *   become 0 in Dialog (fns.lua:795-799)
- * - getResultCode: sign * ((abs(key) & 0xFF) with A-Y uppercased to lower,
- *   Z excluded - OpoLua quirk dialog.lua:2132)
- * - dTIME clamps to [min,max] with an inline message (was gIPRINT)
- * - dFILE: radio list of glob matches (no folder/disk panes - only dFILE
- *   site PARSER.OPP:11 needs the panel .pnl files under PANEL; one panel
- *   since the 2026-12-01 prune)
- * Divergences (documented): no nested DIALOG; Enter with no buttons returns
- * 1 (not the focussed-item index); plain letter shortcuts are not stolen
- * from focused inputs; no 12-hour am/pm, NoHours, or Duration layout.
+ * - Button:getResultCode (dialog.lua:2127): sign * ((abs(key) & 0xFF) with
+ *   A-Y uppercased to lower, Z excluded - OpoLua quirk)
+ * - key order (dialog.lua:2376-2451): button shortcuts first, then the
+ *   focussed item, then Esc, Up/Down focus wrap, then Enter - which only
+ *   acts when the dialog has NO buttons (result = focus+1, +1 with a title
+ *   bar, 1 without focus)
+ * - dismiss validation (dialog.lua:2434 canDismiss): dTIME runs
+ *   canLoseFocus per item (part check then whole range, dialog.lua:1093);
+ *   a failed check clamps value+text and prints via gIPRINT(text,
+ *   KBusyTopRight); over-len dEDIT rejects while typing
+ *   (dvCanUpdate in dlgview.js), not at dismiss
+ * Divergences (documented): no nested DIALOG; dTIME is a 24-hour HH:MM
+ * port of OpoLua's part editor (the seconds/duration/no-hours flags have
+ * no call site in this game); no file chooser item (the panel picker is a
+ * dCHOICE over dlgCollectFiles, parser.js).
  *
  * By-ref pattern matches events.js: JS primitives are passed by value, the
  * setter closure is the by-ref (translator emits `dEDIT(txt, v => txt = v,
  * "Number", 15)` for OPL `dEDIT txt$,"Number",15`).
  *
- * Headless (node harness): dlgHasDOM() is false - no render, no key
- * listener; tests drive dlgActive.def.items + dlgPress/dlgFinish/
- * dlgHandleKey. DOM mode: overlay on document.body, keydown listener while
- * active (events.js guards keep keys out of evQueue).
+ * Headless (node harness): dlgview draws into canvas windows (no DOM);
+ * tests drive dlgActive.def.items + dlgPress/dlgFinish/dlgHandleKey.
  *
  * License: MIT (c) tomvand
  * ========================================================================== */
 
-// OPL dialog flags (OpoLua const.lua) - only KDlgButRight affects layout here
+// OPL dialog flags (OpoLua const.lua) - KDlgButRight is read by dvLayout
+// (side button column); the KD* item flags are stored on the items.
 const KTrue = -1;
 const KFalse = 0;
 const KDlgButRight = 1;
 const KDTextAllowSelection = 0x400;
 const KDTextLineBelow = 0x200;
 const KDTextSeparator = 0x800;
-const KDFileEditBox = 0x0001;
-const KDFileAllowNullStrings = 0x0020;
-const KDFileAllowWildCards = 0x0080;
 const KDTimeWithSeconds = 1;
 const KDTimeDuration = 2;
 const KDTimeNoHours = 4;
 const KDTime24Hour = 8;
 
-// DOM dialog chrome (color palette, user 2026-11-22; faithful variant,
-// tomvand 2026-11-28): the native white/grey of <select>/<input>/<button>
-// maps onto the same window ink/bg/border the g* drawings use - derived
-// from PAL (gfx.js) so the faithful variant turns the DOM dialogs EPOC
-// white/black too. dlgApplyVariant() rebuilds the strings when the panel
-// chooser picks a variant (applyPortVariant, trdlsim.js); until then they
-// hold the modern defaults - the panel chooser itself renders before any
-// choice and is exempt from faithful chrome (vibe/todo.md 2026-11-28).
-// Only referenced from dlgRender, so the headless harness never sees them
-// except the DLG_CTL defined-ness assert in the DOM smoke block.
-let DLG_CTL, DLG_PANEL, DLG_SHADOW, DLG_TITLE, DLG_SEP,
-    DLG_LINE, DLG_FILESET, DLG_MSG;
-
-function dlgHex(rgb) {
-  return "#" + rgb.map(v => v.toString(16).padStart(2, "0")).join("");
-}
-
-function dlgApplyVariant() {
-  const white = dlgHex(PAL.white), black = dlgHex(PAL.black),
-        dark = dlgHex(PAL.darkGrey), light = dlgHex(PAL.lightGrey),
-        rgbaBlack = "rgba(" + PAL.black.join(",") + ",";
-  DLG_CTL = "background:" + white + ";color:" + black +
-            ";border:1px solid " + dark + ";";
-  DLG_PANEL = "background:" + white + ";color:" + black +
-              ";border:2px solid " + dark + ";";
-  DLG_SHADOW = "box-shadow:4px 4px 0 " + rgbaBlack + "0.5);";
-  DLG_TITLE = "border-bottom:1px solid " + light + ";";
-  DLG_SEP = "border-top:1px solid " + light + ";";
-  DLG_LINE = "1px solid " + light;
-  DLG_FILESET = "margin:0;padding:4px;border:1px solid " + dark +
-                ";color:" + black + ";";
-  // Error text: the port's validation messages; EPOC had no red, so the
-  // faithful variant prints them in black.
-  DLG_MSG = (portVariant === "faithful" ? "color:#000000;" : "color:#a00;") +
-            "min-height:1.2em;margin-bottom:4px;font-size:12px;";
-}
-dlgApplyVariant();
+// gIPRINT corner for validation messages (const.lua KBusyTopRight)
+const KBusyTopRight = 2;
 
 // dlgDialog: dialog under construction (dINIT..DIALOG). dlgActive: running
 // dialog {def, resolve, msg, ...} | null. var (not let) so events.js can
 // `typeof dlgActive` safely before this file's initialisers run.
 var dlgDialog = null;
 var dlgActive = null;
-var dlgRadioSeq = 0;
-
-function dlgHasDOM() {
-  try { return !!document.createElement("div").style; } catch (_e) { return false; }
-}
 
 function dlgRequireDialog() {
   if (!dlgDialog) throw new OplError(KOplStructure);
@@ -124,6 +88,9 @@ function dINIT(title, flags) {
     flags: arguments.length >= 2 ? flags : 0,
     items: [],
     buttons: null,
+    // dPOSITION never occurs in this game: centred (dialog.lua:2633-2647)
+    xpos: 0,
+    ypos: 0,
   };
 }
 
@@ -187,36 +154,6 @@ function dTIME(value, variable, prompt, timeFlags, min, max) {
   });
 }
 
-// Simplified file picker: recursive glob walk, radio list of matches (full
-// paths as values, path relative to dir as labels - basenames collide).
-function dFILE(value, variable, prompt, flags) {
-  dlgRequireDialog();
-  if ((flags & KDFileEditBox) !== 0) throw new OplError(KErrInvalidArgs);
-  const path = value == null ? "" : String(value);
-  const sep = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
-  const dir = sep >= 0 ? path.slice(0, sep + 1) : "";
-  const glob = sep >= 0 ? path.slice(sep + 1) : path;
-  const prompts = String(prompt == null ? "" : prompt).split(",").filter(c => c !== "");
-  const files = dlgCollectFiles(dir, glob);
-  let index = 1;
-  if (files.length) {
-    const hit = files.findIndex(f => f.toUpperCase() === path.toUpperCase());
-    if (hit >= 0) index = hit + 1;          // specific file (no wildcard)
-  } else {
-    index = 0;
-  }
-  dlgDialog.items.push({
-    type: "file",
-    variable: variable,
-    prompt: prompts[0] != null ? prompts[0] : String(prompt == null ? "" : prompt),
-    flags: flags,
-    dir: dir,
-    paths: files,
-    index: index,
-    value: files.length ? files[index - 1] : null,
-  });
-}
-
 function dCHECKBOX(value, variable, prompt) {
   dlgRequireDialog();
   dlgDialog.items.push({
@@ -252,32 +189,43 @@ async function DIALOG() {
   return r;
 }
 
+// Opens the EPOC view synchronously (dvOpen may throw, e.g. an empty
+// dCHOICE list - the promise then rejects like OpoLua's DIALOG).
 function dlgRun(def) {
-  return new Promise(resolve => {
-    dlgActive = {
+  return new Promise((resolve, reject) => {
+    const a = {
       def: def,
       resolve: resolve,
       msg: null,
-      msgEl: null,
-      root: null,
-      keyHandler: null,
+      saved: null,
+      L: null,
+      win: null,
+      focus: -1,
+      titlePressed: false,
+      dragging: null,
+      capture: null,
+      popup: null,
     };
-    if (dlgHasDOM()) dlgRender(dlgActive);
+    dlgActive = a;
+    try {
+      dvOpen(a);
+    } catch (e) {
+      dlgActive = null;
+      if (a.win != null) dvClose(a);
+      reject(e);
+    }
   });
 }
 
 function dlgFinish(result) {
   const a = dlgActive;
   if (!a) return;
-  dlgActive = null;
-  if (a.keyHandler) {
-    document.removeEventListener("keydown", a.keyHandler, false);
-    a.keyHandler = null;
+  dlgActive = null;                    // stops the frame pump on its next tick
+  if (a.popup) {
+    dvPopupDestroy(a.popup);           // defensive: Esc/pen close the popup first
+    a.popup = null;
   }
-  if (a.root) {
-    if (a.root.parentNode) a.root.parentNode.removeChild(a.root);
-    a.root = null;
-  }
+  if (a.win != null) dvClose(a);
   if (result > 0) {
     for (const item of a.def.items) {
       if (typeof item.variable !== "function") continue;
@@ -289,9 +237,6 @@ function dlgFinish(result) {
         item.variable(v);
       } else if (item.type === "checkbox") {
         item.variable(item.value);                     // KTrue/KFalse
-      } else if (item.type === "file") {
-        if (item.value != null) item.variable(item.value);
-        else if (item.flags & KDFileAllowNullStrings) item.variable(item.dir || "");
       } else {
         item.variable(item.value);                     // edit
       }
@@ -308,98 +253,43 @@ function dlgPress(button) {
     dlgFinish(code);                                   // OpoLua: <=0 skips canDismiss
     return;
   }
-  if (dlgValidate()) {
-    dlgFinish(code);
-  } else {
-    dlgShowMsg();
-  }
+  // canDismiss (dialog.lua:2434): a failed check leaves the dialog open;
+  // dlgValidate has already printed the message via gIPRINT.
+  if (dlgValidate()) dlgFinish(code);
 }
 
-// Sync DOM -> item fields, then range/required checks. Sets a.msg and
-// returns false to block dismissal (OpoLua canLoseFocus / canUpdate).
+// Dismiss-time validation (DialogWindow:canDismiss -> item:canLoseFocus,
+// dialog.lua:2434-2441): every item must agree to leave; a failed check
+// leaves the dialog open with the message already printed via gIPRINT.
 function dlgValidate() {
   const a = dlgActive;
   if (!a) return true;
   a.msg = null;
   for (const item of a.def.items) {
-    if (item.type === "edit" && item.inputEl) {
-      item.value = item.inputEl.value;
-      if (item.len != null && item.value.length > item.len) {
-        a.msg = "Maximum number of characters reached";
-        return false;
-      }
-    } else if (item.type === "time" && item.inputEl) {
-      const parsed = dlgParseTime(item.inputEl.value);
-      item.value = parsed !== null ? parsed : 0;
-    } else if (item.type === "choice" && item.inputEl) {
-      item.index = item.inputEl.selectedIndex + 1;
-    } else if (item.type === "checkbox" && item.inputEl) {
-      item.value = item.inputEl.checked ? KTrue : KFalse;
-    } else if (item.type === "file" && item.radios) {
-      const checked = item.radios.find(r => r.checked);
-      if (checked) {
-        item.index = Number(checked.getAttribute("data-idx"));
-        item.value = item.paths[item.index - 1];
-      }
-    }
-
-    if (item.type === "time") {
-      const t = item.value;
-      if (t < item.min) {
-        item.value = item.min;
-        if (item.inputEl) item.inputEl.value = dlgFormatTime(item.min, item.timeFlags);
-        const kind = (item.timeFlags & KDTimeDuration) ? "duration" : "time";
-        a.msg = "Minimum allowed " + kind + " is " + dlgFormatTime(item.min, item.timeFlags);
-        return false;
-      }
-      if (t > item.max) {
-        item.value = item.max;
-        if (item.inputEl) item.inputEl.value = dlgFormatTime(item.max, item.timeFlags);
-        const kind = (item.timeFlags & KDTimeDuration) ? "duration" : "time";
-        a.msg = "Maximum allowed " + kind + " is " + dlgFormatTime(item.max, item.timeFlags);
-        return false;
-      }
-    }
-
-    if (item.type === "file") {
-      if (!item.paths.length && !(item.flags & KDFileAllowNullStrings)) {
-        a.msg = "No filename entered";                // dialog.lua:1883
-        return false;
-      }
-      if (!item.value && item.paths.length) {
-        item.index = 1;
-        item.value = item.paths[0];
-      }
-    }
+    if (!dlgItemCanLoseFocus(item, a)) return false;
   }
   return true;
 }
 
-function dlgShowMsg() {
-  const a = dlgActive;
-  if (a && a.msgEl) a.msgEl.textContent = a.msg || "";
-}
-
 // ----------------------------------------------------------------------------
-// Keyboard (DOM listener wraps dlgHandleKey so headless tests can drive it)
+// Keyboard (events.js routes browser keys here while dlgActive is set;
+// headless tests call it directly)
 // ----------------------------------------------------------------------------
 
-function dlgOnKeydown(e) {
-  if (!dlgActive) return;
-  const k = dlgKeycodeFromDOM(e);
-  const mods = dlgModsFromDOM(e);
-  const tag = e.target && e.target.tagName;
-  const typing = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
-  if (dlgHandleKey(k, mods, typing)) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-}
-
-// Returns true if the key was consumed by the dialog.
+// Returns true if the key was consumed by the dialog. Order mirrors
+// DialogWindow:processEvent (dialog.lua:2376-2451): button shortcuts, the
+// focussed item, Esc, Up/Down focus wrap, Enter-without-buttons. The 3rd
+// argument is ignored (kept for existing call sites).
 function dlgHandleKey(k, mods, typing) {
   const a = dlgActive;
   if (!a) return false;
+  // While a choice popup is open its menu loop owns the keyboard
+  // (runMenuEventLoop, menu.lua:560): every key goes to dvPopupKey and the
+  // dialog itself sees nothing until the popup closes.
+  if (a.popup) {
+    dvPopupKey(a.popup, k);
+    return true;
+  }
   const buttons = a.def.buttons || [];
   for (const b of buttons) {
     if (dlgButtonMatches(b, k, mods, typing)) {
@@ -407,30 +297,32 @@ function dlgHandleKey(k, mods, typing) {
       return true;
     }
   }
-  if (k === 27) {                                      // Esc (dialog.lua:2391)
+  if (dvItemKey(a, k, mods)) return true;
+  if (k === 27) {                                      // Esc (dialog.lua:2414)
     dlgFinish(0);
     return true;
   }
-  if (k === 13) {
-    if (!buttons.length) {                             // no buttons -> 1
-      if (dlgValidate()) dlgFinish(1);
-      else dlgShowMsg();
-      return true;
+  if (mods === 0 && (k === KKeyUpArrow32 || k === KKeyDownArrow32) &&
+      a.focus >= 0) {
+    dvMoveFocusWrap(a, k === KKeyUpArrow32 ? -1 : 1);
+    return true;
+  }
+  if (k === 13 && !a.def.buttons) {                    // Enter, no buttons
+    if (dlgValidate()) {                               // canDismiss
+      const ret = a.focus < 0 ? 1 : a.focus + 1 + (a.L.hasTitle ? 1 : 0);
+      dlgFinish(ret);
     }
-    return false;                                      // buttons without Enter: ignore
+    return true;
   }
   return false;
 }
 
-// OpoLua Button:handleKeyPress (dialog.lua:2161). typing = divergence: do
-// not steal plain letter shortcuts from focused inputs (needed so dEDIT
-// accepts text; game letter buttons never coexist with dEDIT anyway).
+// OpoLua Button:handleKeyPress (dialog.lua:2161).
 function dlgButtonMatches(b, k, mods, typing) {
   const shortcut = dlgGetShortcut(b.key);
   if (shortcut < 32) {
     return shortcut === k;                             // any modifiers OK
   }
-  if (typing) return false;
   const absKey = b.key < 0 ? -b.key : b.key;
   const required = (shortcut === 32 || (absKey & 0x200) !== 0) ? 0 : KModOpl.control;
   let kk = k;
@@ -438,57 +330,145 @@ function dlgButtonMatches(b, k, mods, typing) {
   return mods === required && (kk & ~0x20) === (shortcut & ~0x20);
 }
 
+// OPL keycode from a browser keydown: evKeycodeFromDOM's mapping (raw
+// unicode - unshifted letters arrive lowercase, like oplUnicodeToKeycode)
+// plus Delete and the Ctrl-letter -> 1..26 keypress form the dialogs need
+// for Ctrl+<letter> button shortcuts (oplModifiedKeycode, oplfns.c:422).
 function dlgKeycodeFromDOM(e) {
-  const key = e.key;
-  if (key === "Enter") return 13;
-  if (key === "Escape") return 27;
-  if (key === "Delete" || key === "Backspace") return 8;
-  if (key === "Tab") return 9;
-  if (key === " " || key === "Spacebar") return 32;
-  if (key && key.length === 1) {
+  const k = e.key;
+  if (k.length === 1) {
     if (e.ctrlKey && !e.altKey) {
-      const up = key.toUpperCase();
+      const up = k.toUpperCase();
       if (up >= "A" && up <= "Z") return up.charCodeAt(0) - 64;  // Ctrl-A -> 1
     }
-    return key.toUpperCase().charCodeAt(0);
+    const c = k.charCodeAt(0);
+    if (c >= 0x20 && c <= 0x7E && k !== "`") return c;
+    if (k === "\u00A3") return 163;   // pound
+    if (k === "\u20AC") return 128;   // euro
+    return 0;
   }
-  return 0;
+  switch (k) {
+    case "Enter": return 13;
+    case "Escape": return 27;
+    case "Backspace":
+    case "Delete": return 8;
+    case "Tab": return 9;
+    case "ArrowLeft": return 4103;
+    case "ArrowRight": return 4104;
+    case "ArrowUp": return 4105;
+    case "ArrowDown": return 4106;
+    case "Home": return 4098;
+    case "End": return 4099;
+    case "PageUp": return 4100;
+    case "PageDown": return 4101;
+    default: return 0;                // Alt itself, F-keys, Dead, IME ...
+  }
 }
 
+// Dialog modifier mask (evDOMMods without CapsLock: the browser already
+// applies caps to e.key, and OpoLua dialog modifiers never carry it here).
 function dlgModsFromDOM(e) {
   let m = 0;
   if (e.shiftKey) m |= KModOpl.shift;
   if (e.ctrlKey) m |= KModOpl.control;
   if (e.altKey) m |= KModOpl.fn;
-  return m;                                            // no CapsLock (documented)
+  return m;
 }
 
 // ----------------------------------------------------------------------------
-// Time helpers (HH:MM[:SS] <-> seconds; game uses 24-hour, no seconds)
+// Time helpers (24-hour HH:MM part editor: DialogItemPartEditor +
+// DialogItemEditTime, dialog.lua; flags 8 = KDTime24Hour only)
 // ----------------------------------------------------------------------------
 
-function dlgParseTime(str) {
-  if (str == null || str === "") return null;
-  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(str));
-  if (!m) return null;
-  return (+m[1]) * 3600 + (+m[2]) * 60 + (m[3] !== undefined ? +m[3] : 0);
+// DialogItemPartEditor:getValueAsString (dialog.lua:778-785): compose the
+// display text from the parts (prefix + value) - item.text is a mirror the
+// tests and messages read; the parts stay the source of truth.
+function dlgTimeCompose(item) {
+  let s = "";
+  for (const p of item.parts) s += (p.prefix || "") + p.value;
+  item.text = s;
 }
 
-function dlgFormatTime(t, timeFlags) {
-  t = Math.max(0, Math.floor(t));
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  const s = t % 60;
-  const hh = String(h).padStart(2, "0");
-  const mm = String(m).padStart(2, "0");
-  if (timeFlags & KDTimeWithSeconds) {
-    return hh + ":" + mm + ":" + String(s).padStart(2, "0");
+// DialogItemEditTime:setTime (dialog.lua:1027-1050, 24-hour branch): pad
+// each part from seconds. item.value keeps the RAW seconds (OPO's
+// updateVariable recomputes getTime() at writeback instead, dialog.lua:
+// 1158-1166 - our dlgFinish reads item.value, kept in sync here and in
+// dlgValidateCurrentPart/dlgItemCanLoseFocus).
+function dlgTimeSetSeconds(item, secs) {
+  secs = Math.max(0, Math.floor(secs));
+  item.parts[0].value = String(Math.floor(secs / 3600)).padStart(2, "0");
+  item.parts[1].value = String(Math.floor((secs % 3600) / 60)).padStart(2, "0");
+  item.value = secs;
+  dlgTimeCompose(item);
+}
+
+// DialogItemEditTime:getTime (dialog.lua:1131-1148): seconds from parts.
+// OPO's tonumber(nil) on an empty part would crash the nil compare in
+// validateCurrentPart - map it to 0 here (quarantine, same as the
+// digits-only canUpdate for time parts in dlgview.js).
+function dlgTimeGetSeconds(item) {
+  const h = parseInt(item.parts[0].value, 10);
+  const m = parseInt(item.parts[1].value, 10);
+  return (isNaN(h) ? 0 : h) * 3600 + (isNaN(m) ? 0 : m) * 60;
+}
+
+// DialogItemPartEditor:validateCurrentPart (dialog.lua:719-740): the part
+// being left must parse and sit inside its min/max. Out-of-range clamps
+// the part and fails the check (the message carries the RAW number,
+// tostring(part.min), not the formatted text); success re-pads with the
+// %02d format. Both paths recompose item.text and resync item.value.
+function dlgValidateCurrentPart(item, a) {
+  const part = item.parts[item.currentPart - 1];
+  let n = parseInt(part.value, 10);
+  if (isNaN(n)) n = 0;                   // OPO would compare nil and error
+  let fail = null;
+  if (part.min != null && n < part.min) {
+    part.value = String(part.min).padStart(2, "0");
+    fail = "Minimum allowed value is " + part.min;
+  } else if (part.max != null && n > part.max) {
+    part.value = String(part.max).padStart(2, "0");
+    fail = "Maximum allowed value is " + part.max;
+  } else {
+    part.value = String(n).padStart(2, "0");          // string.format %02d
+    dlgTimeCompose(item);
+    item.value = dlgTimeGetSeconds(item);
+    return true;
   }
-  return hh + ":" + mm;
+  if (a) a.msg = fail;
+  gIPRINT(fail, KBusyTopRight);
+  dlgTimeCompose(item);
+  item.value = dlgTimeGetSeconds(item);
+  return false;
+}
+
+// DialogItemEditTime:canLoseFocus (dialog.lua:1093-1112): the current part
+// first (DialogItemPartEditor:canLoseFocus), then the whole value against
+// the item's min/max. The clamp runs setTime BEFORE the print, so the
+// message shows the POST-clamp composed text (getValueAsString).
+function dlgItemCanLoseFocus(item, a) {
+  if (item.type !== "time") return true;
+  if (!dlgValidateCurrentPart(item, a)) return false;
+  const t = dlgTimeGetSeconds(item);
+  const kind = (item.timeFlags & KDTimeDuration) ? "duration" : "time";
+  let fail = null;
+  if (t < item.min) {
+    dlgTimeSetSeconds(item, item.min);
+    fail = "Minimum allowed " + kind + " is " + item.text;
+  } else if (t > item.max) {
+    dlgTimeSetSeconds(item, item.max);
+    fail = "Maximum allowed " + kind + " is " + item.text;
+  } else {
+    item.value = t;                     // synced mirror for dlgFinish
+    return true;
+  }
+  if (a) a.msg = fail;
+  gIPRINT(fail, KBusyTopRight);
+  return false;
 }
 
 // ----------------------------------------------------------------------------
-// dFILE: recursive glob walk (lsDir + fsIsDir + fsGlobToRegExp), canon sort
+// Glob walk for the panel picker (was the dFILE radio list): recursive
+// lsDir + fsIsDir + fsGlobToRegExp, canon sort.
 // ----------------------------------------------------------------------------
 
 function dlgCollectFiles(dir, glob) {
@@ -513,206 +493,4 @@ function dlgCollectFiles(dir, glob) {
     return A < B ? -1 : A > B ? 1 : 0;
   });
   return out;
-}
-
-// ----------------------------------------------------------------------------
-// DOM render (browser only; headless skips - tests poke dlgActive directly)
-// ----------------------------------------------------------------------------
-
-function dlgRender(a) {
-  const def = a.def;
-  const root = document.createElement("div");
-  // chrome colors are PAL-derived (dlgApplyVariant above) so the faithful
-  // variant turns the DOM dialogs EPOC white/black too (user 2026-11-28);
-  // #a00 error red stays modern-only - faithful prints messages black.
-  // No darkening scrim behind dialogs (tomvand 2026-11-28): he preferred
-  // the page as it looked dimmed by the old scrim, so the page fill was
-  // set to that composite colour (build.py #63635e) instead and the root
-  // stays transparent - the page/canvas shows through unchanged.
-  root.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;" +
-    "display:flex;align-items:center;justify-content:center;" +
-    "z-index:1000;font:14px sans-serif;";
-  const panel = document.createElement("div");
-  panel.style.cssText = DLG_PANEL +
-    "min-width:300px;max-width:90%;max-height:90%;overflow:auto;padding:10px;" +
-    DLG_SHADOW;
-  root.appendChild(panel);
-
-  if (def.title) {
-    const title = document.createElement("div");
-    title.textContent = def.title;
-    title.style.cssText = "font-weight:bold;margin-bottom:8px;" +
-      DLG_TITLE + "padding-bottom:4px;";
-    panel.appendChild(title);
-  }
-
-  const itemsEl = document.createElement("div");
-  itemsEl.style.cssText = "display:flex;flex-direction:column;gap:6px;margin-bottom:8px;";
-  panel.appendChild(itemsEl);
-
-  const radioName = "dlgfile" + (++dlgRadioSeq);
-
-  for (const item of def.items) {
-    if (item.type === "separator") {
-      const hr = document.createElement("hr");
-      hr.style.cssText = "border:none;" + DLG_SEP + "margin:2px 0;";
-      itemsEl.appendChild(hr);
-      continue;
-    }
-
-    if (item.type === "text") {
-      const div = document.createElement("div");
-      if (item.prompt != null) {
-        const p = document.createElement("span");
-        p.textContent = item.prompt;
-        p.style.cssText = "display:inline-block;min-width:110px;font-weight:bold;";
-        const v = document.createElement("span");
-        v.textContent = item.value != null ? String(item.value) : "";
-        div.appendChild(p);
-        div.appendChild(v);
-      } else {
-        div.textContent = item.value != null ? String(item.value) : "";
-        div.style.textAlign = ["left", "right", "center"][item.align] || "left";
-      }
-      if (item.lineBelow) div.style.borderBottom = DLG_LINE;
-      itemsEl.appendChild(div);
-      continue;
-    }
-
-    if (item.type === "choice") {
-      const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const p = document.createElement("span");
-      p.textContent = item.prompt != null ? item.prompt : "";
-      p.style.cssText = "min-width:110px;font-weight:bold;";
-      const sel = document.createElement("select");
-      item.choices.forEach((c, i) => {
-        const opt = document.createElement("option");
-        opt.value = String(i + 1);
-        opt.textContent = c;
-        if (i + 1 === item.index) opt.selected = true;
-        sel.appendChild(opt);
-      });
-      sel.addEventListener("change", () => { item.index = sel.selectedIndex + 1; });
-      sel.style.cssText = DLG_CTL;
-      item.inputEl = sel;
-      row.appendChild(p);
-      row.appendChild(sel);
-      itemsEl.appendChild(row);
-      continue;
-    }
-
-    if (item.type === "edit") {
-      const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const p = document.createElement("span");
-      p.textContent = item.prompt != null ? item.prompt : "";
-      p.style.cssText = "min-width:110px;font-weight:bold;";
-      const inp = document.createElement("input");
-      inp.type = "text";
-      inp.value = item.value;
-      if (item.len != null) inp.maxLength = item.len;
-      inp.style.cssText = "flex:1;" + DLG_CTL;
-      item.inputEl = inp;
-      row.appendChild(p);
-      row.appendChild(inp);
-      itemsEl.appendChild(row);
-      continue;
-    }
-
-    if (item.type === "time") {
-      const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const p = document.createElement("span");
-      p.textContent = item.prompt != null ? item.prompt : "";
-      p.style.cssText = "min-width:110px;font-weight:bold;";
-      const inp = document.createElement("input");
-      inp.type = "time";
-      inp.value = dlgFormatTime(item.value, item.timeFlags);
-      if (!(item.timeFlags & KDTimeWithSeconds)) inp.step = 60;
-      inp.min = dlgFormatTime(item.min, item.timeFlags);
-      inp.max = dlgFormatTime(item.max, item.timeFlags);
-      inp.style.cssText = DLG_CTL;
-      item.inputEl = inp;
-      row.appendChild(p);
-      row.appendChild(inp);
-      itemsEl.appendChild(row);
-      continue;
-    }
-
-    if (item.type === "checkbox") {
-      const row = document.createElement("label");
-      row.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const inp = document.createElement("input");
-      inp.type = "checkbox";
-      inp.checked = item.value !== KFalse && item.value != null;
-      inp.addEventListener("change", () => {
-        item.value = inp.checked ? KTrue : KFalse;
-      });
-      item.inputEl = inp;
-      const p = document.createElement("span");
-      p.textContent = item.prompt != null ? item.prompt : "";
-      row.appendChild(inp);
-      row.appendChild(p);
-      itemsEl.appendChild(row);
-      continue;
-    }
-
-    if (item.type === "file") {
-      const fs = document.createElement("fieldset");
-      fs.style.cssText = DLG_FILESET;
-      const leg = document.createElement("legend");
-      leg.textContent = item.prompt || "File";
-      fs.appendChild(leg);
-      item.radios = [];
-      item.paths.forEach((p, i) => {
-        const lab = document.createElement("label");
-        lab.style.cssText = "display:block;";
-        const radio = document.createElement("input");
-        radio.type = "radio";
-        radio.name = radioName;
-        radio.setAttribute("data-idx", String(i + 1));
-        if (i + 1 === item.index) radio.checked = true;
-        radio.addEventListener("change", () => {
-          if (radio.checked) {
-            item.index = i + 1;
-            item.value = p;
-          }
-        });
-        const txt = document.createElement("span");
-        txt.textContent = p.slice(item.dir.length);   // relative under dir
-        lab.appendChild(radio);
-        lab.appendChild(txt);
-        fs.appendChild(lab);
-        item.radios.push(radio);
-      });
-      itemsEl.appendChild(fs);
-      continue;
-    }
-  }
-
-  const msgEl = document.createElement("div");
-  msgEl.style.cssText = DLG_MSG;
-  a.msgEl = msgEl;
-  panel.appendChild(msgEl);
-
-  const btnRow = document.createElement("div");
-  btnRow.style.cssText = "display:flex;gap:8px;justify-content:" +
-    ((def.flags & KDlgButRight) ? "flex-end" : "flex-start") + ";";
-  for (const b of def.buttons || []) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = b.text;
-    btn.style.cssText = DLG_CTL + "font:inherit;cursor:pointer;padding:2px 10px;";
-    btn.addEventListener("click", () => dlgPress(b));
-    btnRow.appendChild(btn);
-  }
-  panel.appendChild(btnRow);
-
-  document.body.appendChild(root);
-  a.root = root;
-  a.keyHandler = dlgOnKeydown;
-  document.addEventListener("keydown", dlgOnKeydown, false);
-  const first = root.querySelector("input,select,button");
-  if (first) first.focus();
 }

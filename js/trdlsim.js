@@ -455,10 +455,10 @@ async function TRDLsim() {
 // applyPortVariant(idx): faithful/modern runtime switch (user spec
 // 2026-11-28, vibe/todo.md). The panel chooser (openpanel, parser.js)
 // calls this once after its dialog closes: idx 1 = Modern (default),
-// 2 = Faithful. Swaps the PAL palette + DOM dialog chrome
-// (dlgApplyVariant), reloads the five game bitmaps from the matching
-// asset flavour, refills the panel canvas with the variant's bg, and
-// marks the body class (modern/faithful - the page chrome itself is
+// 2 = Faithful. Swaps the PAL palette (dialog chrome follows it - the
+// renderer in dlgview.js reads PAL), reloads the five game bitmaps from
+// the matching asset flavour, refills the panel canvas with the variant's
+// bg, and marks the body class (modern/faithful - the page chrome itself is
 // faithful-themed in EVERY state now - tomvand 2026-11-28, build.py
 // CSS; the class also drives the Modern no-scroll layout, assets/
 // index.html). Everything before the choice (title, the chooser dialog
@@ -470,7 +470,6 @@ async function TRDLsim() {
 function applyPortVariant(idx) {
   const faithful = idx === 2;
   setPortVariant(faithful ? "faithful" : "modern");
-  dlgApplyVariant();
   // gLOADBIT resolves the MBM device paths to their basenames; the
   // faithful set lives under "<base>_f" keys (build.py PNG_ASSETS).
   const load = (base, path) => gLOADBIT(faithful ? base + "_f" : path, 0);

@@ -164,7 +164,8 @@ MANIFEST = [
     "js/runtime/gfx.js",
     "js/runtime/events.js",
     "js/runtime/fs.js",
-    "js/runtime/dialogs.js",            # HTML/JS dialog layer (d* / DIALOG)
+    "js/runtime/dialogs.js",            # OPL dialog model (d* / DIALOG)
+    "js/runtime/dlgview.js",            # EPOC dialog canvas view (chunked port)
     # Phase 2b game modules (one .js per OPL #INCLUDE; load order only
     # matters for top-level executable code - function/class decls hoist).
     "js/list.js",

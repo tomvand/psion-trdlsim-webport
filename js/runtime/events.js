@@ -389,8 +389,27 @@ function evDOMPointerMods(e) {
   return m;
 }
 
+// Scroll/page keys must never reach the browser while a dialog owns the
+// keyboard (page scroll, Tab focus movement).
+function evScrollKey(k) {
+  return k === 9 || k === 32 || (k >= 256 && k <= 263) || (k >= 4098 && k <= 4106);
+}
+
 function evOnKeydown(e) {
-  if (typeof dlgActive !== "undefined" && dlgActive) return;  // dialog owns keys
+  if (typeof dlgActive !== "undefined" && dlgActive) {
+    // A dialog owns the keyboard (OpoLua's DIALOG event loop, dialog.lua:
+    // 2376): keys go to dlgHandleKey and never into evQueue. Consumed keys
+    // are swallowed outright; scroll keys are always swallowed so the page
+    // cannot scroll behind the dialog.
+    const k = dlgKeycodeFromDOM(e);
+    if (k && dlgHandleKey(k, dlgModsFromDOM(e))) {
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (evScrollKey(k)) {
+      e.preventDefault();
+    }
+    return;
+  }
   const keycode = evKeycodeFromDOM(e);
   if (!keycode) return;
   const scan = scancodeS5(keycode);
@@ -469,6 +488,13 @@ function evEmitPen(e, pointerType) {
     id = evCapWin;
     wx = x - ctx.x;                           // captured window, live origin
     wy = y - ctx.y;
+  }
+  if (typeof dlgActive !== "undefined" && dlgActive) {
+    // Modal dialog: dlgview routes the pen (dialog + popup take it,
+    // foreign windows are swallowed) and nothing reaches evQueue.
+    dlgPointer(id, wx, wy, pointerType);
+    if (pointerType === KPointerType.up) evCapWin = null;
+    return;
   }
   const ts = Math.round(evPerfNow() * 1000);
   if (pointerType === KPointerType.down) {

@@ -50,8 +50,8 @@ async function openpanel() {
   // faithful/modern chooser (user spec 2026-11-28): LOCAL variantChoice%
   // on the panel dialog itself; index 1 = Modern (the default), 2 =
   // Faithful. Applied once via applyPortVariant after the dialog - the
-  // dialog is plain DOM chrome (exempt from the variant), and the game
-  // locks the choice at panel load.
+  // chooser dialog itself renders before any choice (modern palette), and
+  // the game locks the choice at panel load.
   let variantChoice = 1;
   let temp, txt, i;
   const ttpath = new Array(33).fill("");   // ttpath$(32,255), 1-based
@@ -59,9 +59,13 @@ async function openpanel() {
   let ret, fileHandle;
 
   // file="D:\programmas\TRDLsim\PANEL\*.pnl"
+  // The EPOC file chooser is not ported (user decision 2026-11-28): pick
+  // the panel from the glob matches as a plain choice list, labels = the
+  // full paths (basenames can collide), writeback = the chosen path.
   file = "D:\\programmas\\TRDLsim\\PANEL\\*.pnl";
+  const panelPaths = dlgCollectFiles("D:\\programmas\\TRDLsim\\PANEL\\", "*.pnl");
   dINIT("Load panel...", 8);
-  dFILE(file, v => { file = v; }, "File,Folder,Disk", 8 + 128);
+  dCHOICE(1, v => { file = panelPaths[v - 1]; }, "File", panelPaths.join(","));
   dCHOICE(variantChoice, v => { variantChoice = v; }, "Version",
           "Modern,Faithful");
   dBUTTONS("OK", 13 + 512, "Cancel", -27);

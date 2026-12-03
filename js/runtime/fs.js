@@ -19,8 +19,10 @@
  *   - Paths are case-insensitive with `\` separators; drive letters are
  *     stripped, then FS_ROOT (case-insensitive), leaving a key relative to
  *     the game root ("D:\programmas\TRDLsim\PANEL\X.pnl" -> "PANEL\X.pnl").
- *     TRDLsim only ever passes absolute paths (PanelDir$/ttDir$ come from
- *     dFILE/DIR$ results); a path outside the root simply misses (-33).
+  *     TRDLsim only ever passes absolute paths (PanelDir comes from the
+  *     dCHOICE panel picker's writeback, ttDir$ from DIR$ - the original
+  *     derived PanelDir$ from dFILE); a path outside the root simply
+  *     misses (-33).
  *
  *   - Virtual drive parents: the embedded FS starts at FS_ROOT, so the two
  *     directories above it - the drive root `D:\` and `D:\programmas` - have
@@ -28,8 +30,10 @@
  *     yields exactly the one real child that leads down toward FS_ROOT
  *     ("programmas", then "TRDLsim", the game's own spelling from
  *     D:\programmas\TRDLsim\TRDLsim.opo), and EXIST/fsIsDir treat both as
- *     directories. This is what makes the dFILE folder/disk browse walkable
- *     from D:\ down into PANEL\.
+  *     directories. This is what keeps the drive parents walkable from
+  *     D:\ down into PANEL\ (the original's dFILE browse used them; the
+  *     port's panel picker lists PANEL\ flat, but DIR$/EXIST still resolve
+  *     them the same way).
  *
  *   - IOOPEN(setHandle, path, mode): mode & 0xF is the open mode (0 =
  *     KIoOpenModeOpen - the only one the game uses), 0x0020 = KIoOpenFormatText,
@@ -184,8 +188,9 @@ function EXIST(path) {
 }
 
 // True for directories (including the synthesized drive parents), false for
-// files and missing paths (OpoLua Runtime:isdir). Lets the dFILE folder item
-// split an lsDir listing into dirs (recurse) and files (selectable).
+// files and missing paths (OpoLua Runtime:isdir). Lets dlgCollectFiles (the
+// panel picker, standing in for the original's dFILE folder item) split an
+// lsDir listing into dirs (recurse) and files (selectable).
 function fsIsDir(path) {
   const raw = fsRawKey(path);
   if (raw === "" || raw === "programmas") return true;

@@ -343,6 +343,7 @@ function gCREATE(x, y, w, h, visible, flags) {
   ctx.visible = !!visible;
   zorder.push(ctx);          // creating a window puts it on top
   gUSE(ctx.id);              // gCREATE makes the new window current
+  raisePriorityWins();       // ...but info/busy prints stay above it (EPOC)
   return ctx.id;
 }
 
@@ -379,6 +380,7 @@ function gVISIBLE(show) {
   const c = useCtx();
   if (!c.isWindow) throw new Error("gVISIBLE: not a window");
   c.visible = !!show;
+  if (c.visible) raisePriorityWins();
 }
 
 function gCLOSE(id) {
@@ -996,6 +998,23 @@ function drawInfoPrint(winId, text, corner) {
 let infowin = null;
 let infoHideTimer = null;
 
+// Priority windows (gIPRINT / BUSY) float above every other window while
+// visible: EPOC's window server keeps priority windows last in the z-order,
+// so a dialog or popup opened under an active info print must not cover it
+// (telephone.opp BUSY("LOAD DIALOG") runs before its dialog opens).
+function raisePriorityWins() {
+  const raise = w => {
+    if (!w || !w.visible) return;
+    const i = zorder.indexOf(w);
+    if (i >= 0 && i !== zorder.length - 1) {
+      zorder.splice(i, 1);
+      zorder.push(w);
+    }
+  };
+  raise(infowin);
+  raise(busywin);
+}
+
 function gIPRINT(text, corner) {
   if (infoHideTimer !== null) { clearTimeout(infoHideTimer); infoHideTimer = null; }
   if (text === "") { if (infowin) infowin.visible = false; return; }
@@ -1007,6 +1026,7 @@ function gIPRINT(text, corner) {
   }
   drawInfoPrint(infowin.id, text, corner);
   infowin.visible = true;
+  raisePriorityWins();
   // Info prints vanish by themselves: OpoLua's backends auto-hide the
   // window 2.0s after each gIPRINT (qt/oplruntime.cpp giprint timer,
   // ios WindowServer.infoPrint Timer(2.0)) - EPOC behaves the same, so
@@ -1039,6 +1059,7 @@ function BUSY(text, corner, delay) {
   zorder.push(busywin);
   drawInfoPrint(busywin.id, text, corner);
   busywin.visible = true;
+  raisePriorityWins();
   cur = prevCur;
 }
 

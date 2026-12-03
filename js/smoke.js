@@ -16,10 +16,10 @@
  *   { error: "..." } if anything threw (the harness prints it and fails).
  *
  * Runs headless (node harness) only - pixel counts are only asserted with
- * lower bounds, never exact values. In a real browser (dlgHasDOM() true)
- * the suite is skipped, the game itself is started and its frame pump
- * (demo1 loop + wheel) is armed, so opening index.html shows the panel
- * picker rather than the Phase-1 test render.
+ * lower bounds, never exact values. In a real browser (the createElement
+ * probe below succeeds) the suite is skipped, the game itself is started
+ * and its frame pump (demo1 loop + wheel) is armed, so opening index.html
+ * shows the panel picker rather than the Phase-1 test render.
  * License: MIT (c) tomvand
  * ========================================================================== */
 globalThis.__spikeDone = (async () => {
@@ -80,13 +80,21 @@ globalThis.__spikeDone = (async () => {
     ctrlKey: false, altKey: false, shiftKey: false,
     getModifierState: () => false,
     preventDefault() {},
+    stopPropagation() {},
   });
 
   try {
-    // Browser entry: skip the harness suite, boot the game (real DOM
-    // dialogs) and start its input pump. The node harness shims
-    // createElement so dlgHasDOM() is false.
-    if (dlgHasDOM()) {
+    // Browser entry: skip the harness suite, boot the game (canvas dialog
+    // view) and start its input pump. The node harness shim only creates
+    // <canvas> elements, so the probe throws headless and the suite runs.
+    let isBrowser = false;
+    try {
+      document.createElement("div");
+      isBrowser = true;
+    } catch (_e) {
+      isBrowser = false;
+    }
+    if (isBrowser) {
       await loadAssets();
       let booted = false;
       try {
@@ -495,12 +503,16 @@ globalThis.__spikeDone = (async () => {
       chk("DIALOG no dINIT", e instanceof OplError ? e.code : String(e), KOplStructure);
     }
 
-    // dFILE -> the one remaining panel, OK writeback, Cancel no writeback
-    // (the 2026-12-01 prune left Tilburg as the only panel under PANEL)
-    let fileVal = "D:\\programmas\\TRDLsim\\PANEL\\*.pnl";
+    // panel picker: dCHOICE over the glob matches (was dFILE - the EPOC
+    // file chooser is not ported, parser.js), OK writeback, Cancel no
+    // writeback (the 2026-12-01 prune left Tilburg as the only panel)
     let fileSet = null;
+    const panelGlob = "D:\\programmas\\TRDLsim\\PANEL\\";
+    const panelPaths = dlgCollectFiles(panelGlob, "*.pnl");
+    chk("glob paths", panelPaths.length, 1);
+    chk("glob rel0", panelPaths[0].slice(panelGlob.length), "Tilburg\\Tilburg.pnl");
     dINIT("Load panel...", 8);
-    dFILE(fileVal, v => { fileSet = v; }, "File,Folder,Disk", 8 + 128);
+    dCHOICE(1, v => { fileSet = panelPaths[v - 1]; }, "File", panelPaths.join(","));
     dBUTTONS("OK", 13 + 512, "Cancel", -27);
     const pDlg1 = DIALOG();
     chk("dlg active", dlgActive !== null, true);
@@ -508,13 +520,11 @@ globalThis.__spikeDone = (async () => {
     chk("dlg items", dlgActive.def.items.length, 1);
     chk("dlg buttons", dlgActive.def.buttons.length, 2);
     const fileItem = dlgActive.def.items[0];
-    chk("file paths", fileItem.paths.length, 1);
-    chk("file rel0", fileItem.paths[0].slice(fileItem.dir.length), "Tilburg\\Tilburg.pnl");
-    chk("file init idx", fileItem.index, 1);
-    chk("file init val", fileItem.value, fileItem.paths[0]);
-    // select Tilburg, press OK -> result 13 + writeback
-    fileItem.index = 1;
-    fileItem.value = fileItem.paths[0];
+    chk("chooser type", fileItem.type, "choice");
+    chk("chooser init idx", fileItem.index, 1);
+    chk("chooser label0", fileItem.choices[0],
+        "D:\\programmas\\TRDLsim\\PANEL\\Tilburg\\Tilburg.pnl");
+    // press OK -> result 13 + writeback
     dlgPress(dlgActive.def.buttons[0]);
     chk("dlg OK result", await pDlg1, 13);
     chk("dlg writeback", fileSet, "D:\\programmas\\TRDLsim\\PANEL\\Tilburg\\Tilburg.pnl");
@@ -538,31 +548,67 @@ globalThis.__spikeDone = (async () => {
     dlgHandleKey(27, 0, false);
     chk("esc result", await pDlg3, 0);
 
-    // dTIME clamp max, message, floor-to-minute writeback
+    // dTIME part editor: part clamp on dismiss, then the whole-range
+    // clamp, floor-to-minute writeback. The parts are the source of truth
+    // (item.text is their composed mirror).
     let tVal = Math.round(11.5 * 3600);
     dINIT("t");
     dTIME(tVal, v => { tVal = v; }, "Start time", 8, 0, 86399);
     dBUTTONS("OK", 13);
     const pDlg4 = DIALOG();
     chk("time init", tVal, 41400);
-    dlgActive.def.items[0].value = 99999;
+    chk("time text init", dlgActive.def.items[0].text, "11:30");
+    chk("time parts init",
+        dlgActive.def.items[0].parts.map(p => p.value).join("|"), "11|30");
+    chk("time part selected",
+        [dlgActive.def.items[0].anchor, dlgActive.def.items[0].cursorPos]
+            .join(","),
+        "1,3");
+    dlgActive.def.items[0].parts[0].value = "27";     // out-of-range hour
     dlgPress(dlgActive.def.buttons[0]);
     chk("time still open", dlgActive !== null, true);
-    chk("time msg", dlgActive.msg, "Maximum allowed time is 23:59");
-    chk("time clamped", dlgActive.def.items[0].value, 86399);
+    chk("time part msg", dlgActive.msg, "Maximum allowed value is 23");
+    chk("time clamped text", dlgActive.def.items[0].text, "23:30");
+    chk("time clamped", dlgActive.def.items[0].value, 23 * 3600 + 30 * 60);
+    chk("time msg printed", infowin !== null && infowin.visible, true);
+    gIPRINT("");                                    // OPO auto-hides after 2s
     dlgPress(dlgActive.def.buttons[0]);
     chk("time OK", await pDlg4, 13);
-    chk("time writeback floor", tVal, 86340);           // 86399 // 60 * 60
+    chk("time writeback", tVal, 84600);
 
-    // dTIME clamp min
+    // dTIME whole-range clamp max: the parts (12:02 = 43320) sit inside
+    // their own limits but over the item max 43261 (12:01:01) - the clamp
+    // shows "12:01", the second press accepts it and the minute floor
+    // makes the writeback 43260.
+    let tMax = 0;
+    dINIT("t3");
+    dTIME(0, v => { tMax = v; }, "Start", 8, 0, 43261);
+    dBUTTONS("OK", 13);
+    const pDlgMax = DIALOG();
+    chk("time max init text", dlgActive.def.items[0].text, "00:00");
+    dlgActive.def.items[0].parts[0].value = "12";
+    dlgActive.def.items[0].parts[1].value = "02";     // 43320 > 43261
+    dlgPress(dlgActive.def.buttons[0]);
+    chk("time max still open", dlgActive !== null, true);
+    chk("time max msg", dlgActive.msg, "Maximum allowed time is 12:01");
+    chk("time max clamped text", dlgActive.def.items[0].text, "12:01");
+    chk("time max clamped", dlgActive.def.items[0].value, 43261);
+    gIPRINT("");
+    dlgPress(dlgActive.def.buttons[0]);
+    chk("time max OK", await pDlgMax, 13);
+    chk("time max writeback", tMax, 43260);           // floor(43260/60)*60
+
+    // dTIME whole-range clamp min (init "00:00" is already under the 60s min)
     dINIT("t2");
     dTIME(0, () => {}, "Start", 8, 60, 86399);
     dBUTTONS("OK", 13);
     const pDlg4b = DIALOG();
-    dlgActive.def.items[0].value = -5;
+    chk("time min init text", dlgActive.def.items[0].text, "00:00");
     dlgPress(dlgActive.def.buttons[0]);
     chk("time min msg", dlgActive.msg, "Minimum allowed time is 00:01");
     chk("time min clamped", dlgActive.def.items[0].value, 60);
+    chk("time min clamped text", dlgActive.def.items[0].text, "00:01");
+    gIPRINT("");
     dlgFinish(0);
     await pDlg4b;
 
@@ -644,97 +690,116 @@ globalThis.__spikeDone = (async () => {
     chk("post-dlg keydown queued", evQueue.length > eq1, true);
     while (evQueue.length) evQueue.shift();
 
-    // ------------------------- DOM dialog render (browser-only code path)
-    // dlgRender runs only when dlgHasDOM() is true, which the node harness
-    // never is - so a typo'd style constant there (DLG_CTL, 2026-11-25)
-    // ReferenceError'd inside dlgRun's promise executor, before
-    // document.body.appendChild(root): the browser showed a blank screen
-    // and never reached the panel chooser. Swap in a minimal document,
-    // render every item type, then restore.
+    // ------------------------- EPOC canvas dialog view (dlgview.js)
+    // The dialog renders into its own window (no DOM): check layout,
+    // focus, the editor/popup key paths and that the window really has
+    // ink. Every item type the game creates is in this dialog.
     {
-      const realDoc = globalThis.document;
-      const mkEl = tag => {
-        const kids = [];
-        const attrs = Object.create(null);
-        const el = {
-          tagName: String(tag).toUpperCase(),
-          style: {}, children: kids, parentNode: null,
-          textContent: "", value: "", type: "", checked: false,
-          name: "", min: "", max: "", step: "", maxLength: 0,
-          selectedIndex: 0,
-          appendChild(c) { c.parentNode = el; kids.push(c); return c; },
-          removeChild(c) {
-            const i = kids.indexOf(c);
-            if (i >= 0) kids.splice(i, 1);
-            c.parentNode = null;
-            return c;
-          },
-          addEventListener() {}, removeEventListener() {},
-          setAttribute(k, v) { attrs[k] = String(v); },
-          getAttribute(k) { return k in attrs ? attrs[k] : null; },
-          focus() {},
-          querySelector() {
-            const want = ["input", "select", "button"];
-            const walk = list => {
-              for (const k of list) {
-                if (want.indexOf(k.tagName.toLowerCase()) >= 0) return k;
-                const d = walk(k.children);
-                if (d) return d;
-              }
-              return null;
-            };
-            return walk(kids);
-          },
-        };
-        return el;
-      };
-      const countTag = (el, tag) => {
-        let n = el.tagName === tag ? 1 : 0;
-        for (const c of el.children) n += countTag(c, tag);
-        return n;
-      };
-      const body = mkEl("body");
-      globalThis.document = {
-        hidden: false, visibilityState: "visible",
-        getElementById: () => null,
-        createElement: mkEl,
-        addEventListener() {}, removeEventListener() {},
-        dispatchEvent() { return true; },
-        body: body,
-      };
-      try {
-        chk("DOM detect", dlgHasDOM(), true);
-        chk("DLG_CTL defined", typeof DLG_CTL, "string");
-        dINIT("Render...", 1 + 16);
-        dTEXT("", "Timetable X:");
-        dCHOICE(0, () => {}, "Command", "Pass,Stop");
-        dEDIT("", () => {}, "Time", 4);
-        dTIME(45240, () => {}, "Start", 8, 0, 86399);
-        dCHECKBOX(0, () => {}, "Reverse?");
-        dFILE("D:\\programmas\\TRDLsim\\PANEL\\*.pnl", () => {},
-              "File,Folder,Disk", 8 + 128);
-        dBUTTONS("OK", 13 + 512, "Cancel", -27);
-        const pDom = DIALOG();
-        chk("DOM root appended",
-            dlgActive !== null && dlgActive.root !== null &&
-            dlgActive.root.parentNode === body, true);
-        const domRoot = dlgActive && dlgActive.root;
-        chk("DOM buttons", domRoot ? countTag(domRoot, "BUTTON") : -1, 2);
-        chk("DOM select", domRoot ? countTag(domRoot, "SELECT") : -1, 1);
-        // 3 fixed inputs (dEDIT, dTIME, dCHECKBOX) + one radio per panel
-        // glob match - derived from the file item so the count tracks the
-        // PANEL/ contents (one panel since the 2026-12-01 prune).
-        const domPanels =
-            dlgActive.def.items.find(it => Array.isArray(it.paths)).paths.length;
-        chk("DOM inputs", domRoot ? countTag(domRoot, "INPUT") : -1, 3 + domPanels);
-        // click OK: dlgValidate syncs from the rendered inputEls first
-        dlgPress(dlgActive.def.buttons[0]);
-        chk("DOM dlg result", await pDom, 13);
-      } finally {
-        if (dlgActive) dlgFinish(0);
-        globalThis.document = realDoc;
+      dINIT("View...", 8);
+      dTEXT("", "Timetable X:");
+      dTEXT("", "", KDTextSeparator);
+      dCHOICE(2, () => {}, "Command", "Pass,Stop");
+      dEDIT("abc", () => {}, "Number", 4);
+      dTIME(45240, () => {}, "Start time", 8, 0, 86399);
+      dCHECKBOX(0, () => {}, "Reverse?");
+      dBUTTONS("OK", 13, "Cancel", -27);
+      const pView = DIALOG();
+      const a = dlgActive;
+      chk("view window", a !== null && contexts.has(a.win), true);
+      const vctx = contexts.get(a.win);
+      ge("view win w", a.L.w, 1);
+      ge("view win h", a.L.h, 1);
+      chk("view win fits", a.L.w <= SCREEN_W && a.L.h <= SCREEN_H, true);
+      chk("view win centred x", a.L.winX, Math.floor((SCREEN_W - a.L.w) / 2));
+      chk("view win centred y", a.L.winY, Math.floor((SCREEN_H - a.L.h) / 2));
+      chk("view title", a.L.hasTitle, true);
+      chk("view items", a.def.items.length, 6);
+      chk("view separator", a.def.items[1].type, "separator");
+      chk("view separator h", a.def.items[1].h, 1);
+      chk("view focus", a.focus, 2);                 // first focussable = choice
+      chk("view prompt width", a.def.items[2].promptWidth > 0, true);
+      chk("view choice idx", a.def.items[2].index, 2);
+      chk("view time text", a.def.items[4].text, "12:34");
+      chk("view edit select",
+          a.def.items[3].anchor === 1 && a.def.items[3].cursorPos === 4, true);
+      chk("view checkbox", a.def.items[5].index, 1);
+      chk("view checkbox marks", a.def.items[5].choices.join("|"), "|.");
+      const b0 = a.def.buttons[0], b1 = a.def.buttons[1];
+      chk("view button labels", b0.label + "/" + b1.label, "Enter/Esc");
+      ge("view button x", b0.x, 1);
+      ge("view ink", countCol(
+          vctx.c.getImageData(0, 0, vctx.w, vctx.h), 4, 4, 4), 100);
+      chk("view pump", dlgPumpOn, true);
+
+      // focus walk: Down -> edit (caret set), Up -> choice (caret cleared)
+      dlgHandleKey(4106, 0, false);
+      chk("view focus down", a.focus, 3);
+      chk("view caret", gfxCursor !== null && gfxCursor.id === a.win, true);
+      dlgHandleKey(4105, 0, false);
+      chk("view focus up", a.focus, 2);
+      chk("view caret cleared", gfxCursor, null);
+
+      // Tab on the choice opens the popup; the popup swallows other keys
+      dlgHandleKey(9, 0, false);
+      chk("view popup open", a.popup !== null && contexts.has(a.popup.win), true);
+      dlgHandleKey(97, 0, false);                   // 'a' must not press a button
+      chk("view popup swallows", a.popup !== null, true);
+      dlgHandleKey(27, 0, false);                   // Esc closes the popup only
+      chk("view popup closed", a.popup, null);
+
+      // editor: typing replaces the initial selection, then the len cap
+      dlgHandleKey(4106, 0, false);                 // focus the edit
+      dlgHandleKey(53, 0, false);                   // '5' replaces "abc"
+      chk("view edit replace", a.def.items[3].value, "5");
+      dlgHandleKey(97, 0, false);                   // 'a'
+      dlgHandleKey(98, 0, false);                   // 'b'
+      dlgHandleKey(99, 0, false);                   // 'c'
+      chk("view edit typed", a.def.items[3].value, "5abc");
+      dlgHandleKey(120, 0, false);                  // 'x' -> over len (4)
+      chk("view edit len reject", a.def.items[3].value, "5abc");
+      chk("view edit len msg", infowin !== null && infowin.visible, true);
+      gIPRINT("");
+
+      // time part editor: digits type into the selected part with growth
+      // advance, non-digits are rejected, Left switches parts and a bad
+      // part value blocks focus loss with the OPO message
+      dlgHandleKey(4106, 0, false);                 // focus the time item
+      const tItem = a.def.items[4];
+      chk("view time focus", a.focus, 4);
+      chk("view time part1 sel",
+          [tItem.anchor, tItem.cursorPos].join(","), "1,3");
+      const tInk0 = countCol(vctx.c.getImageData(0, 0, vctx.w, vctx.h),
+                             4, 4, 4);
+      dlgHandleKey(49, 0, false);                   // '1' replaces "12"
+      chk("view time typed", tItem.text, "1:34");
+      // typing must repaint (the redraw is what makes characters appear)
+      const tInk1 = countCol(vctx.c.getImageData(0, 0, vctx.w, vctx.h),
+                             4, 4, 4);
+      chk("view time redraw", tInk1 !== tInk0, true);
+      dlgHandleKey(52, 0, false);                   // '4' grows hour -> part 2
+      chk("view time grow", tItem.text, "14:34");
+      chk("view time part2", tItem.currentPart, 2);
+      chk("view time part2 sel",
+          [tItem.anchor, tItem.cursorPos].join(","), "1,3");
+      dlgHandleKey(97, 0, false);                   // 'a' rejected
+      chk("view time alpha reject", tItem.text, "14:34");
+      dlgHandleKey(4103, 0, false);                 // Left -> back to part 1
+      chk("view time left", tItem.currentPart, 1);
+      tItem.parts[0].value = "27";                  // out-of-range hour
+      dlgHandleKey(4106, 0, false);                 // Down must NOT move focus
+      chk("view time focus stuck", a.focus, 4);
+      chk("view time stuck msg", a.msg, "Maximum allowed value is 23");
+      chk("view time stuck text", tItem.text, "23:34");
+      gIPRINT("");
+
+      dlgHandleKey(27, 0, false);                   // Esc -> result 0
+      chk("view result", await pView, 0);
+      chk("view closed", dlgActive, null);
+      chk("view win destroyed", contexts.has(a.win), false);
+      for (let t = 0; t < 10 && dlgPumpOn; t++) {
+        await new Promise(r => setTimeout(r, 16));
       }
-      chk("DOM restored", dlgHasDOM(), false);
+      chk("view pump stopped", dlgPumpOn, false);
     }
 
     // ------------------------------------------- Phase 2b: initial panel look
@@ -744,11 +809,16 @@ globalThis.__spikeDone = (async () => {
 
     const pSim = TRDLsim();                       // suspends at the file DIALOG
     chk("phase2b dlg1", dlgActive !== null, true);
+    // dialog1 opens before applyPortVariant: modern chrome (PAL captured
+    // into the window at creation, dlgview dvOpen).
+    chk("phase2b dlg1 modern bg",
+        contexts.get(dlgActive.win).bgcolor.join(","), "161,163,149");
     const fItem = dlgActive.def.items[0];
-    fItem.index = 1;                              // Tilburg (paths[0], only panel)
-    fItem.value = fItem.paths[0];
+    chk("phase2b chooser type", fItem.type, "choice");
+    ge("phase2b chooser choices", fItem.choices.length, 1);
+    fItem.index = 1;                              // Tilburg (only panel)
     // faithful/modern chooser (user 2026-11-28): Version choice after the
-    // file list, Modern (index 1) default - pick Faithful here so
+    // panel choice, Modern (index 1) default - pick Faithful here so
     // openpanel's applyPortVariant must swap everything before dialog2.
     const vItem = dlgActive.def.items[1];
     chk("phase2b version item", vItem && vItem.type, "choice");
@@ -766,7 +836,8 @@ globalThis.__spikeDone = (async () => {
       chk("phase2b faithful bitmap",
           contexts.get(bmp_element).canvas === BITMAPS.get("element_f"), true);
       chk("phase2b faithful palette", PAL.white.join(","), "255,255,255");
-      chk("phase2b faithful chrome", DLG_CTL.indexOf("#ffffff") >= 0, true);
+      chk("phase2b faithful dialog bg",
+          contexts.get(dlgActive.win).bgcolor.join(","), "255,255,255");
       chk("phase2b faithful panel bg",
           contexts.get(panel_window).bgcolor.join(","), "255,255,255");
       applyPortVariant(1);                        // back to Modern for the run
@@ -775,7 +846,10 @@ globalThis.__spikeDone = (async () => {
       chk("phase2b modern bitmap",
           contexts.get(bmp_element).canvas === BITMAPS.get("element"), true);
       chk("phase2b modern palette", PAL.white.join(","), "161,163,149");
-      chk("phase2b modern chrome", DLG_CTL.indexOf("#a1a395") >= 0, true);
+      // the open dialog keeps the bg it was created with (chrome is
+      // captured at dvOpen; PAL already reads modern for later draws)
+      chk("phase2b dialog bg captured at open",
+          contexts.get(dlgActive.win).bgcolor.join(","), "255,255,255");
       chk("phase2b modern panel bg",
           contexts.get(panel_window).bgcolor.join(","), "4,4,4");
       // timetable choice (1 item), day=Monday, start=11:30 - all defaults
@@ -1360,8 +1434,8 @@ globalThis.__spikeDone = (async () => {
       const pSim2 = TRDLsim();
       chk("phase2c dlg1", dlgActive !== null, true);
       const fItem2 = dlgActive.def.items[0];
-      fItem2.index = 1;                              // DenHaagHS (paths[0])
-      fItem2.value = fItem2.paths[0];
+      chk("phase2c chooser type", fItem2.type, "choice");
+      fItem2.index = 1;                              // DenHaagHS (only panel)
       dlgPress(dlgActive.def.buttons[0]);
       for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
       chk("phase2c dlg2", dlgActive !== null, true);
