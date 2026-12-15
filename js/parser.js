@@ -175,12 +175,14 @@ async function parsepanel_v02(file) {
 
     ret = IOOPEN(v => { fileHandle = v; }, file + ".pnl", 0x0000 | 0x0020 | 0x0400);
     line_number = 1;
+    globalThis.__pcLine = line_number;   // tooling hook: tools/panelcheck.js
     errors = 0;
 
     PRINT("Loading panel...");
 
     // Read file
     do {
+      globalThis.__pcLine = line_number; // (same hook; keeps report in sync)
       // Read line
       ret = IOREAD(fileHandle, v => { txt = v; }, 255);
       if (ret < 0) {
@@ -791,6 +793,7 @@ async function parsepanel_v01(file) {
   let offsetX = 0, offsetY = 0;
 
   line = 1;
+  globalThis.__pcLine = line;         // tooling hook: tools/panelcheck.js
   ret = IOOPEN(v => { fileHandle = v; }, file + ".pnl", 0x0000 | 0x0020 | 0x0400);
 
   offsetX = 0;
@@ -801,6 +804,7 @@ async function parsepanel_v01(file) {
   oplOnerr = () => {};               // ONERR parseerr::
   try {
     do {
+      globalThis.__pcLine = line;     // (same hook; keeps report in sync)
       ret = IOREAD(fileHandle, v => { txt = v; }, 255);
       if (ret < 0) {
         break;

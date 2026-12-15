@@ -25,6 +25,14 @@
 globalThis.__spikeDone = (async () => {
   const res = {};
   const fails = [];
+  // panelcheck (tools/panelcheck.js): the CLI evals this page bundle to
+  // drive parsepanel + linkallobjects itself - skip the browser boot and
+  // the harness suite. Set globalThis.__panelcheck BEFORE eval'ing.
+  if (globalThis.__panelcheck) {
+    res.mode = "panelcheck";
+    res.ok = true;
+    return res;
+  }
   // Failure messages must survive circular object graphs (signal.locklist
   // -> circuit.lockedbysignal -> signal ...): the WeakSet replacer marks a
   // repeat as [circular], any remaining throw falls back to String().
