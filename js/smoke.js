@@ -1148,22 +1148,23 @@ globalThis.__spikeDone = (async () => {
     // cancel (mode C) with intermediate signal 28: reinstated per tomvand
     // decision 2026-11-18 (supersedes the 2026-11-16 refusal). Natural
     // path here: start signal 4's link AI5 is free -> immediate release
-    // (routeserver.opp:645-649); sig4 + sig28 go OFF, modes untouched.
+    // (routeserver.opp:645-649); sig4 + sig28 go OFF with mode reset to
+    // NOR (F1, tomvand 2026-12-14 - the source leaves mode AUTO).
     const rs28 = getsignalbyname("28");
     chk("rs sig28", rs28 !== null, true);
-    // re-enable automatic working so the cancel assertions below see AUTO
-    // modes (the plain/N tests reset them to NOR); the corridor tgt is
-    // still NOR from init - no activateroute has run yet - so A's walk
-    // succeeds
+    // enable automatic working so the cancel assertions below see a real
+    // AUTO -> NOR transition (the plain/N tests reset them to NOR); the
+    // corridor tgt is still NOR from init - no activateroute has run yet
+    // - so A's walk succeeds
     chk("rs pre-cancel A", setroute("AI AH A"), undefined);
     chk("rs pre-cancel A msg", rsMsgs.pop(), "Automatic working enabled!");
     const rsActA = rsActive();
     chk("rs cancel inter", setroute("AI AH C"), undefined);
     chk("rs cancel inter silent", rsMsgs.length, 0);
     chk("rs cancel start off", sig4.state, SIG_STATE_OFF);
-    chk("rs cancel start auto", sig4.mode, SIG_MODE_AUTO);
+    chk("rs cancel start nor", sig4.mode, SIG_MODE_NOR);
     chk("rs cancel 28 off", rs28.state, SIG_STATE_OFF);
-    chk("rs cancel 28 auto", rs28.mode, SIG_MODE_AUTO);
+    chk("rs cancel 28 nor", rs28.mode, SIG_MODE_NOR);
     chk("rs cancel act", rsActive(), rsActA - 2);        // sig4 + sig28
     chk("rs cancel locks null",
         sig4.locklist === null && rs28.locklist === null, true);
@@ -1173,11 +1174,11 @@ globalThis.__spikeDone = (async () => {
     // timer arm: re-set the route, then reserve the start signal's link
     // the way a waiting train / its dirlock would -> cancel takes the
     // 120 s timer path and intermediate 28 follows it
-    // (routeserver.opp:681-694, reinstated). Plain set: the scan resets
-    // the corridor first (it is AUTO again after the re-enable), then the
-    // manual search re-activates the cancelled route.
+    // (routeserver.opp:681-694, reinstated). Plain set: the corridor scan
+    // stays silent (the F1 cancel already returned the modes to NOR), then
+    // the manual search re-activates the cancelled route.
     chk("rs reset AI AH", setroute("AI AH"), ERR_OK);
-    chk("rs reset msg", rsMsgs.pop(), "Automatic working disabled!");
+    chk("rs reset silent", rsMsgs.length, 0);
     chk("rs reset start", sig4.state, SIG_STATE_ACTIVE);
     chk("rs reset 28", rs28.state, SIG_STATE_ACTIVE);
     const ccAI5 = getcircuitbyname("AI5");
@@ -1260,15 +1261,16 @@ globalThis.__spikeDone = (async () => {
     chk("rs failprobe ai5", ccAI5.state, STATE_FREE);
     chk("rs failprobe sig", fpSig === sig4 || fpSig === rs28, true);
 
-    // cancel without intermediates (KH KJ): start released, mode stays
-    // AUTO (immediate path routeserver.opp:645-649); A re-enables it
-    // again - the original cancel -> re-enable flow, now working
+    // cancel without intermediates (KH KJ): start released, mode reset to
+    // NOR (F1 2026-12-14; the source's immediate path leaves AUTO); A
+    // re-enables it again - the original cancel -> re-enable flow, now
+    // working
     const rsAu1 = rsAuto();
     const rsAct1 = rsActive();
     chk("rs cancel simple", setroute("KH KJ C"), undefined);
     chk("rs cancel simple silent", rsMsgs.length, 0);
     chk("rs cancel simple act", rsActive(), rsAct1 - 1); // start only
-    chk("rs cancel simple au", rsAuto(), rsAu1);          // mode untouched
+    chk("rs cancel simple nor", rsAuto(), rsAu1 - 1);    // start mode reset
     chk("rs simple re-enable", setroute("KH KJ A"), undefined);
     chk("rs simple re-enable msg", rsMsgs.pop(),
         "Automatic working enabled!");

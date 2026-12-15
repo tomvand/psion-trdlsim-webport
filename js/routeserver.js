@@ -29,6 +29,15 @@
  *   out at routeserver.opp:681-694 - intermediates follow the start
  *   signal's path (timer-aware when the start takes the cancel timer,
  *   immediate release otherwise).
+ * - cancelroute mode reset (tomvand decision F1, 2026-12-14): BOTH cancel
+ *   paths now return every involved signal to SIG_MODE_NOR. The source's
+ *   immediate path (routeserver.opp:645-649 start, the active lines of
+ *   :690-694 walk2) leaves mode untouched - stale AUTO after an instant
+ *   cancel, which our plain-set resetautoroute then reported as
+ *   "Automatic working disabled!" (A -> C -> plain). The timer path
+ *   already reset the start (:643) and A has applied AUTO unconditionally
+ *   since 2026-11-20, so nothing depends on the stale mode; cancel is now
+ *   consistent with its own timer branch.
  * - setautoroute's "Ambiguous set/reset" guard (:790-796) removed, and A/N
  *   turned into explicit set-modes (tomvand decisions 2026-11-16 and
  *   2026-11-20) instead of the source's toggle on the start signal's current
@@ -564,6 +573,8 @@ function cancelroute(start, end) {
       result = 0;
       signalreleaselocks(s);
       s.state = SIG_STATE_OFF;
+      s.mode = SIG_MODE_NOR;            // F1 (2026-12-14): source :645-649
+                                        // leaves mode AUTO; see header
     }
     updatesignal(s);
     // Zoek en cancel alle seinen in route
@@ -607,6 +618,8 @@ function cancelroute(start, end) {
           } else {
             signalreleaselocks(s);
             s.state = SIG_STATE_OFF;
+            s.mode = SIG_MODE_NOR;      // F1 (2026-12-14): source :690-694
+                                        // leaves mode AUTO; see header
             updatesignal(s);
           }
         }
