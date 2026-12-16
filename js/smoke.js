@@ -332,13 +332,18 @@ globalThis.__spikeDone = (async () => {
 
     // DIR$: the game passes PanelDir$+"timetable\" - lookups are
     // case-insensitive and the entries keep the prefix AS PASSED + real-case
-    // child. The2026-12-01 prune left PANEL with one Tilburg child, so the
-    // full/pop/strip trio runs on PANEL\ and the mixed file+dir listing on
-    // PANEL\Tilburg\ (was: the DenHaag*/Tombroek timetable dirs).
+    // child. PANEL accumulates panels (2026-12-01 prune left Tilburg only;
+    // tomvand's WIP Haarlem joined 2026-12-15), so the root listing is
+    // enumerated and checked by name instead of assuming one child; the
+    // mixed file+dir listing runs on PANEL\Tilburg\ (was: the
+    // DenHaag*/Tombroek timetable dirs).
     res.dirRoot = DIR$(P);
-    chk("dir root", res.dirRoot, P + "Tilburg");
-    chk("dir root pop", DIR$(""), "");
-    chk("dir root strip", RIGHT$(res.dirRoot, LEN(res.dirRoot) - LEN(P)), "Tilburg");
+    const rootKids = [];
+    for (let g = res.dirRoot; g !== ""; g = DIR$("")) rootKids.push(g);
+    chk("dir root has Tilburg", rootKids.indexOf(P + "Tilburg") >= 0, true);
+    chk("dir root pop end", DIR$(""), "");
+    chk("dir root strip", RIGHT$(P + "Tilburg", LEN(P + "Tilburg") - LEN(P)),
+        "Tilburg");
     res.dirMixed = DIR$(P + "Tilburg\\");
     chk("dir mixed first", res.dirMixed, P + "Tilburg\\Tilburg.pnl");
     chk("dir mixed pop", DIR$(""), P + "Tilburg\\timetable");
@@ -513,12 +518,15 @@ globalThis.__spikeDone = (async () => {
 
     // panel picker: dCHOICE over the glob matches (was dFILE - the EPOC
     // file chooser is not ported, parser.js), OK writeback, Cancel no
-    // writeback (the 2026-12-01 prune left Tilburg as the only panel)
+    // writeback. PANEL accumulates panels (tomvand's WIP Haarlem joined
+    // 2026-12-15 and sorts first), so Tilburg is selected by name.
     let fileSet = null;
     const panelGlob = "D:\\programmas\\TRDLsim\\PANEL\\";
     const panelPaths = dlgCollectFiles(panelGlob, "*.pnl");
-    chk("glob paths", panelPaths.length, 1);
-    chk("glob rel0", panelPaths[0].slice(panelGlob.length), "Tilburg\\Tilburg.pnl");
+    const tilbPath = panelGlob + "Tilburg\\Tilburg.pnl";
+    const tilbIdx = panelPaths.indexOf(tilbPath);
+    ge("glob paths", panelPaths.length, 1);
+    chk("glob has Tilburg", tilbIdx >= 0, true);
     dINIT("Load panel...", 8);
     dCHOICE(1, v => { fileSet = panelPaths[v - 1]; }, "File", panelPaths.join(","));
     dBUTTONS("OK", 13 + 512, "Cancel", -27);
@@ -530,12 +538,13 @@ globalThis.__spikeDone = (async () => {
     const fileItem = dlgActive.def.items[0];
     chk("chooser type", fileItem.type, "choice");
     chk("chooser init idx", fileItem.index, 1);
-    chk("chooser label0", fileItem.choices[0],
-        "D:\\programmas\\TRDLsim\\PANEL\\Tilburg\\Tilburg.pnl");
-    // press OK -> result 13 + writeback
+    chk("chooser has Tilburg", fileItem.choices.indexOf(tilbPath) >= 0, true);
+    // press OK -> result 13 + writeback (pick Tilburg explicitly: with
+    // Haarlem in PANEL the default index 1 is no longer Tilburg)
+    fileItem.index = tilbIdx + 1;
     dlgPress(dlgActive.def.buttons[0]);
     chk("dlg OK result", await pDlg1, 13);
-    chk("dlg writeback", fileSet, "D:\\programmas\\TRDLsim\\PANEL\\Tilburg\\Tilburg.pnl");
+    chk("dlg writeback", fileSet, tilbPath);
     chk("dlg closed", dlgActive, null);
 
     // Cancel: result 0, no writeback
@@ -824,7 +833,8 @@ globalThis.__spikeDone = (async () => {
     const fItem = dlgActive.def.items[0];
     chk("phase2b chooser type", fItem.type, "choice");
     ge("phase2b chooser choices", fItem.choices.length, 1);
-    fItem.index = 1;                              // Tilburg (only panel)
+    fItem.index = tilbIdx + 1;                   // Tilburg by name (Haarlem
+                                                 // sorts first in PANEL)
     // faithful/modern chooser (user 2026-11-28): Version choice after the
     // panel choice, Modern (index 1) default - pick Faithful here so
     // openpanel's applyPortVariant must swap everything before dialog2.
@@ -1272,7 +1282,12 @@ globalThis.__spikeDone = (async () => {
     // cancel without intermediates (KH KJ): start released, mode reset to
     // NOR (F1 2026-12-14; the source's immediate path leaves AUTO); A
     // re-enables it again - the original cancel -> re-enable flow, now
-    // working
+    // working. init.ttb's "KH KJ A" was dropped in d0dfc74 (2026-12-15),
+    // so the corridor state the assertions need (start ACTIVE + AUTO) is
+    // established here instead of relying on the timetable preload.
+    chk("rs kh setup", setroute("KH KJ A"), undefined);
+    chk("rs kh setup msg", rsMsgs.pop(), "Automatic working enabled!");
+    chk("rs kh setup silent", rsMsgs.length, 0);
     const rsAu1 = rsAuto();
     const rsAct1 = rsActive();
     chk("rs cancel simple", setroute("KH KJ C"), undefined);
@@ -1286,6 +1301,360 @@ globalThis.__spikeDone = (async () => {
     chk("rs simple re-enable au", rsAuto(), rsAu1);
 
     printmessage = rsPrint;
+
+    // --------------------- DIRCHANGE edgeismirror: fixture corridors
+    // Synthetic corridors exercising the DIRCHANGE fix (CIRCUIT.OPP
+    // edgeismirror + link/search/activate/cancel/train flips, session plan
+    // todo 9): fixture 1 mirrors the F1<->CB1 circuit edge (same slot on
+    // both sides), fixture 2 mirrors the J2<->F2 junction edge (circuit
+    // slot opposite to the wisselbeen formula). Names/routes (ZD*, ZA..ZD)
+    // do not occur in the Tilburg panel (grep-verified 2026-12-15). All
+    // fixtures are spliced out of the panel lists again at the end - tm2 /
+    // phase2c / the failure-pick block assert list counts.
+    const dcDelta = delta;
+    delta = 1;                          // deterministic junction animation
+    const dcPrint0 = printmessage;
+    const dcMsgs = [];
+    printmessage = m => { dcMsgs.push(m); };
+    const dcC0 = circuitlist.length;
+    const dcJ0 = junctionlist.length;
+    const dcS0 = signallist.length;
+    const dcT0 = trainlist.length;
+
+    // fixture 1: CA1 - J1 - F1 - CB1, mirror on F1<->CB1 (circuit edge)
+    const dcCa1 = createcircuit("ZDCA1", "", "ZDJ1", 100, 40);
+    const dcJ1 = createjunction("ZDJ1", "ZDCA1", "ZDF1", "", DIR_UP, 10, 40,
+        JN_DIR_NOR, 5, -1, -1, 0, "");
+    const dcF1 = createcircuit("ZDF1", "ZDJ1", "ZDCB1", 100, 40);
+    dcF1.dirchange = 1;
+    const dcCb1 = createcircuit("ZDCB1", "", "ZDF1", 100, 40);
+    // fixture 2: CA2 - J2 - F2 - CB2, mirror on J2<->F2 (junction edge)
+    const dcCa2 = createcircuit("ZDCA2", "", "ZDJ2", 100, 40);
+    const dcJ2 = createjunction("ZDJ2", "ZDCA2", "ZDF2", "", DIR_UP, 10, 40,
+        JN_DIR_NOR, 5, -1, -1, 0, "");
+    const dcF2 = createcircuit("ZDF2", "ZDCB2", "ZDJ2", 100, 40);
+    dcF2.dirchange = 1;
+    const dcCb2 = createcircuit("ZDCB2", "", "ZDF2", 100, 40);
+    // parser's no-berth recipe (parser.js:485): offscreen xy, no berth
+    const dcSig = (name, dir, blk, type, route) => {
+      const s = createsignal(name, dir, blk, type, -1, -1, 0, -1, -1,
+          TEXT_ALIGN_LEFT);
+      s.route = route;
+      return s;
+    };
+    const dcS1a = dcSig("ZDS1A", DIR_DN, "ZDCA1", SIG_TYPE_MAN, "ZA");
+    const dcS1b = dcSig("ZDS1B", DIR_UP, "ZDCA1", SIG_TYPE_MAN, "ZA");
+    const dcS2a = dcSig("ZDS2A", DIR_UP, "ZDCB1", SIG_TYPE_AUTO, "ZB");
+    const dcS2b = dcSig("ZDS2B", DIR_DN, "ZDCB1", SIG_TYPE_MAN, "ZB");
+    const dcS3a = dcSig("ZDS3A", DIR_DN, "ZDCA2", SIG_TYPE_MAN, "ZC");
+    const dcS3b = dcSig("ZDS3B", DIR_UP, "ZDCA2", SIG_TYPE_MAN, "ZC");
+    const dcS4a = dcSig("ZDS4A", DIR_UP, "ZDCB2", SIG_TYPE_AUTO, "ZD");
+    const dcS4b = dcSig("ZDS4B", DIR_DN, "ZDCB2", SIG_TYPE_MAN, "ZD");
+
+    // Link regression: unlink the whole panel + fixtures, then re-run the
+    // boot-time link pass. The DIRCHANGE acceptance branches (a denied
+    // mirror edge must be linked by name in the same slot, iff one side
+    // carries dirchange%) have to rebuild every edge without "Connection
+    // conflict" / "not found" - both the old opposite-slot-only check and
+    // an over-eager mirror acceptance fail here. dirlocks stay linked on
+    // purpose: the pass skips non-null dirlock refs, so their locklists
+    // are not duplicated.
+    for (const c of circuitlist) {
+      c.connect[DIR_UP] = null;
+      c.connect[DIR_DN] = null;
+      c.signal[DIR_UP] = null;
+      c.signal[DIR_DN] = null;
+    }
+    for (const jn of junctionlist) {
+      jn.connect[JN_DIR_BASE] = null;
+      jn.connect[JN_DIR_NOR] = null;
+      jn.connect[JN_DIR_ALT] = null;
+      jn.pair = null;
+      jn.slip = null;
+      jn.slip_alt = null;
+    }
+    for (const s of signallist) {
+      s.link = null;
+    }
+    const dcPrints = [];
+    const dcPrintFn = globalThis.PRINT;
+    const dcGetFn = globalThis.GET;
+    globalThis.PRINT = m => { dcPrints.push(String(m)); };
+    globalThis.GET = async () => {};   // errors>0 prompt must not block
+    try {
+      await linkallobjects();
+    } finally {
+      globalThis.PRINT = dcPrintFn;
+      globalThis.GET = dcGetFn;
+    }
+    chk("dc link clean",
+        dcPrints.filter(m => /conflict|not found|There were errors/i.test(m))
+            .join("; "),
+        "");
+    chk("dc link ca1 jn", dcCa1.connect[DIR_DN], dcJ1);
+    chk("dc link j1 base", dcJ1.connect[JN_DIR_BASE], dcCa1);
+    chk("dc link j1 nor", dcJ1.connect[JN_DIR_NOR], dcF1);
+    chk("dc link f1 up", dcF1.connect[DIR_UP], dcJ1);
+    chk("dc link mirror f1", dcF1.connect[DIR_DN], dcCb1);  // same slot DN
+    chk("dc link mirror cb1", dcCb1.connect[DIR_DN], dcF1);
+    chk("dc link j2 nor", dcJ2.connect[JN_DIR_NOR], dcF2);
+    chk("dc link mirror f2", dcF2.connect[DIR_DN], dcJ2);   // formula DENIED
+    chk("dc link f2 up", dcF2.connect[DIR_UP], dcCb2);
+    chk("dc link cb2 dn", dcCb2.connect[DIR_DN], dcF2);
+    chk("dc link s1a", dcS1a.link, dcCa1);
+    chk("dc link ca1 s1a", dcCa1.signal[DIR_DN], dcS1a);
+    chk("dc link s4a", dcS4a.link, dcCb2);
+    chk("dc link cb2 s4a", dcCb2.signal[DIR_UP], dcS4a);
+
+    // pure-topology mirror checks (post-link: edgeismirror reads the
+    // connect slots): both edge shapes, both directions
+    chk("dc edge f1 cb1", edgeismirror(dcF1, dcCb1), 1);
+    chk("dc edge cb1 f1", edgeismirror(dcCb1, dcF1), 1);
+    chk("dc edge ca1 j1", edgeismirror(dcCa1, dcJ1), 0);
+    chk("dc edge j1 f1", edgeismirror(dcJ1, dcF1), 0);
+    chk("dc edge j1 ca1", edgeismirror(dcJ1, dcCa1), 0);
+    chk("dc edge j2 f2", edgeismirror(dcJ2, dcF2), 1);
+    chk("dc edge f2 j2", edgeismirror(dcF2, dcJ2), 1);
+    chk("dc edge f2 cb2", edgeismirror(dcF2, dcCb2), 0);
+    chk("dc edge cb2 f2", edgeismirror(dcCb2, dcF2), 0);
+
+    // ---- fixture 1 forward: ZA -> ZB over the F1<->CB1 mirror edge.
+    // J1 starts mid-swing (dir=ALT): the aspect walk must report RED
+    // until updatejunctions() snaps dir onto tgt (DIVERGENCE: walks follow
+    // tgt_dir, the aspect check still compares dir vs tgt_dir).
+    dcJ1.dir = JN_DIR_ALT;
+    dcJ1.tgt_dir = JN_DIR_ALT;
+    chk("dc f1 fwd set", setroute("ZA ZB"), ERR_OK);
+    chk("dc f1 fwd silent", dcMsgs.length, 0);
+    chk("dc f1 fwd start", dcS1a.state, SIG_STATE_ACTIVE);
+    chk("dc f1 fwd start mode", dcS1a.mode, SIG_MODE_NOR);
+    chk("dc f1 fwd j1 tgt", dcJ1.tgt_dir, JN_DIR_NOR);
+    chk("dc f1 fwd j1 dir", dcJ1.dir, JN_DIR_ALT);          // still swinging
+    chk("dc f1 fwd j1 active", activejnlist.indexOf(dcJ1) >= 0, true);
+    chk("dc f1 fwd j1 lock", dcJ1.lockedbysignal, dcS1a);
+    chk("dc f1 fwd f1 wd", dcF1.workingdir, DIR_DN);
+    chk("dc f1 fwd f1 lock", dcF1.lockedbysignal, dcS1a);
+    chk("dc f1 fwd cb1 wd", dcCb1.workingdir, DIR_UP);      // flipped edge
+    chk("dc f1 fwd cb1 lock", dcCb1.lockedbysignal, dcS1a);
+    chk("dc f1 fwd ca1 free", dcCa1.state, STATE_FREE);     // start circuit
+    chk("dc f1 fwd aspect swing", dcS1a.aspect, SIG_ASPECT_RED);
+    updatejunctions();                       // delta 1, dirspeed 5 -> snap
+    chk("dc f1 fwd j1 dir pump", dcJ1.dir, JN_DIR_NOR);
+    chk("dc f1 fwd j1 inactive", activejnlist.indexOf(dcJ1), -1);
+    updatesignal(dcS1a);
+    chk("dc f1 fwd aspect", dcS1a.aspect, SIG_ASPECT_YELLOW); // S2a RED
+    chk("dc f1 fwd cancel", setroute("ZA ZB C"), undefined);
+    chk("dc f1 fwd cancel off", dcS1a.state, SIG_STATE_OFF);
+    chk("dc f1 fwd cancel mode", dcS1a.mode, SIG_MODE_NOR);
+    chk("dc f1 fwd cancel j1", dcJ1.state + dcJ1.lockedbysignal, STATE_FREE);
+    chk("dc f1 fwd cancel f1", dcF1.state + dcF1.lockedbysignal, STATE_FREE);
+    chk("dc f1 fwd cancel cb1",
+        dcCb1.state + dcCb1.lockedbysignal, STATE_FREE);
+    chk("dc f1 fwd cancel tgt", dcJ1.tgt_dir, JN_DIR_NOR);  // not reset
+    chk("dc f1 fwd cancel s2a", dcS2a.state, SIG_STATE_ACTIVE); // AUTO kept
+    chk("dc f1 fwd cancel msgs", dcMsgs.length, 0);
+
+    // ---- fixture 1 reverse: ZB -> ZA (start on CB1, flip on CB1->F1)
+    chk("dc f1 rev set", setroute("ZB ZA"), ERR_OK);
+    chk("dc f1 rev silent", dcMsgs.length, 0);
+    chk("dc f1 rev start", dcS2b.state, SIG_STATE_ACTIVE);
+    chk("dc f1 rev ca1 wd", dcCa1.workingdir, DIR_UP);
+    chk("dc f1 rev j1 wd", dcJ1.workingdir, DIR_UP);
+    chk("dc f1 rev f1 wd", dcF1.workingdir, DIR_UP);
+    chk("dc f1 rev cb1 free", dcCb1.state, STATE_FREE);     // start circuit
+    updatesignal(dcS2b);
+    chk("dc f1 rev aspect", dcS2b.aspect, SIG_ASPECT_YELLOW); // S1b RED
+    chk("dc f1 rev cancel", setroute("ZB ZA C"), undefined);
+    chk("dc f1 rev cancel off", dcS2b.state, SIG_STATE_OFF);
+    chk("dc f1 rev free",
+        dcCa1.state + dcJ1.state + dcF1.state + dcCb1.state, 0);
+    chk("dc f1 rev msgs", dcMsgs.length, 0);
+
+    // ---- fixture 1 A then N over the active route: setautoroute walk2
+    // and findautoroutecorridor walk1 both cross the F1<->CB1 mirror edge
+    // (the N report only appears if the corridor walk survives it).
+    dcS1a.route_auto = 1;
+    chk("dc f1 a set", setroute("ZA ZB A"), undefined);
+    chk("dc f1 a msg", dcMsgs.pop(), "Automatic working enabled!");
+    chk("dc f1 a start", dcS1a.state, SIG_STATE_ACTIVE);
+    chk("dc f1 a mode", dcS1a.mode, SIG_MODE_AUTO);
+    chk("dc f1 a f1 lock", dcF1.lockedbysignal, dcS1a);
+    chk("dc f1 a cb1 wd", dcCb1.workingdir, DIR_UP);
+    chk("dc f1 n reset", setroute("ZA ZB"), ERR_OK);        // ALREADYACTIVE
+    chk("dc f1 n msg", dcMsgs.pop(), "Automatic working disabled!");
+    chk("dc f1 n mode", dcS1a.mode, SIG_MODE_NOR);          // F1: modes only
+    chk("dc f1 n still", dcS1a.state, SIG_STATE_ACTIVE);
+    chk("dc f1 n held", dcF1.state, STATE_RESERVED);         // locks intact
+    chk("dc f1 n cancel", setroute("ZA ZB C"), undefined);
+    chk("dc f1 n cancel off", dcS1a.state, SIG_STATE_OFF);
+    chk("dc f1 a free",
+        dcCa1.state + dcJ1.state + dcF1.state + dcCb1.state, 0);
+    chk("dc f1 a msgs", dcMsgs.length, 0);
+    dcS1a.route_auto = 0;
+
+    // ---- fixture 1 trains: one forced circuit entry per updatetrain
+    // (circuitposlist[0] = -1 at speed 0 = null timetable). The flip must
+    // fire exactly at the F1<->CB1 crossing, not on entry to F1 (the
+    // pre-fix behaviour flipped on entry to every DIRCHANGE circuit).
+    const dcStep = async t => {
+      t.circuitposlist[0] = -1;
+      await updatetrain(t);
+      return t.circuitaddrlist.map(c => c.name).join(",");
+    };
+    // leavecircuit's unlock-chain walk follows workingdir until a signal;
+    // these signal-less fixture chains would cycle forever (real panel
+    // chains always end at a signal) - park at DIR_NONE, the same trick
+    // as the C3 test (cc230.workingdir = 0).
+    const dcPark = objs => { for (const o of objs) o.workingdir = DIR_NONE; };
+    const dcF1objs = [dcCa1, dcJ1, dcF1, dcCb1];
+    const dcF2objs = [dcCa2, dcJ2, dcF2, dcCb2];
+
+    const dcT1 = createtrain("ZDTR1", DIR_DN, 100);
+    chk("dc t1 ca1 free", dcCa1.state, STATE_FREE);
+    entertrain(dcT1, dcCa1);
+    chk("dc t1 list", trainlist.indexOf(dcT1) >= 0, true);
+    chk("dc t1 c0", dcT1.circuitaddrlist.map(c => c.name).join(","),
+        "ZDCA1");
+    chk("dc t1 c1", await dcStep(dcT1), "ZDJ1,ZDCA1");
+    chk("dc t1 c1 dir", dcT1.dir, DIR_DN);                  // no flip yet
+    chk("dc t1 c2", await dcStep(dcT1), "ZDF1,ZDJ1,ZDCA1");
+    chk("dc t1 c2 dir", dcT1.dir, DIR_DN);                  // no flip yet
+    chk("dc t1 c3", await dcStep(dcT1), "ZDCB1,ZDF1,ZDJ1,ZDCA1");
+    chk("dc t1 c3 dir", dcT1.dir, DIR_UP);                  // mirror flip
+    chk("dc t1 c4", await dcStep(dcT1), "ZDCB1,ZDF1,ZDJ1,ZDCA1");
+    chk("dc t1 c4 dir", dcT1.dir, DIR_UP);                  // dead end
+    dcPark(dcF1objs);
+    removetrain(dcT1);
+    chk("dc t1 gone", trainlist.indexOf(dcT1), -1);
+    chk("dc t1 free",
+        dcCa1.state + dcJ1.state + dcF1.state + dcCb1.state, 0);
+
+    const dcT2 = createtrain("ZDTR2", DIR_DN, 100);
+    chk("dc t2 cb1 free", dcCb1.state, STATE_FREE);
+    entertrain(dcT2, dcCb1);
+    chk("dc t2 c1", await dcStep(dcT2), "ZDF1,ZDCB1");
+    chk("dc t2 c1 dir", dcT2.dir, DIR_UP);                  // mirror flip
+    chk("dc t2 c2", await dcStep(dcT2), "ZDJ1,ZDF1,ZDCB1");
+    chk("dc t2 c2 dir", dcT2.dir, DIR_UP);
+    chk("dc t2 c3", await dcStep(dcT2), "ZDCA1,ZDJ1,ZDF1,ZDCB1");
+    chk("dc t2 c3 dir", dcT2.dir, DIR_UP);
+    chk("dc t2 c4", await dcStep(dcT2), "ZDCA1,ZDJ1,ZDF1,ZDCB1");
+    dcPark(dcF1objs);
+    removetrain(dcT2);
+    chk("dc t2 gone", trainlist.indexOf(dcT2), -1);
+    chk("dc t2 free",
+        dcCa1.state + dcJ1.state + dcF1.state + dcCb1.state, 0);
+
+    // ---- fixture 2 forward: ZC -> ZD over the J2<->F2 junction mirror
+    dcJ2.dir = JN_DIR_ALT;
+    dcJ2.tgt_dir = JN_DIR_ALT;
+    chk("dc f2 fwd set", setroute("ZC ZD"), ERR_OK);
+    chk("dc f2 fwd silent", dcMsgs.length, 0);
+    chk("dc f2 fwd start", dcS3a.state, SIG_STATE_ACTIVE);
+    chk("dc f2 fwd j2 tgt", dcJ2.tgt_dir, JN_DIR_NOR);
+    chk("dc f2 fwd j2 dir", dcJ2.dir, JN_DIR_ALT);
+    chk("dc f2 fwd j2 active", activejnlist.indexOf(dcJ2) >= 0, true);
+    chk("dc f2 fwd j2 wd", dcJ2.workingdir, DIR_DN);
+    chk("dc f2 fwd f2 wd", dcF2.workingdir, DIR_UP);        // flipped edge
+    chk("dc f2 fwd cb2 wd", dcCb2.workingdir, DIR_UP);
+    chk("dc f2 fwd ca2 free", dcCa2.state, STATE_FREE);
+    chk("dc f2 fwd aspect swing", dcS3a.aspect, SIG_ASPECT_RED);
+    updatejunctions();
+    chk("dc f2 fwd j2 dir pump", dcJ2.dir, JN_DIR_NOR);
+    chk("dc f2 fwd j2 inactive", activejnlist.indexOf(dcJ2), -1);
+    updatesignal(dcS3a);
+    chk("dc f2 fwd aspect", dcS3a.aspect, SIG_ASPECT_YELLOW); // S4a RED
+    chk("dc f2 fwd cancel", setroute("ZC ZD C"), undefined);
+    chk("dc f2 fwd cancel off", dcS3a.state, SIG_STATE_OFF);
+    chk("dc f2 fwd cancel msgs", dcMsgs.length, 0);
+
+    // ---- fixture 2 reverse: ZD -> ZC (start on CB2, flip on F2->J2)
+    chk("dc f2 rev set", setroute("ZD ZC"), ERR_OK);
+    chk("dc f2 rev silent", dcMsgs.length, 0);
+    chk("dc f2 rev start", dcS4b.state, SIG_STATE_ACTIVE);
+    chk("dc f2 rev f2 wd", dcF2.workingdir, DIR_DN);
+    chk("dc f2 rev j2 wd", dcJ2.workingdir, DIR_UP);        // flipped edge
+    chk("dc f2 rev ca2 wd", dcCa2.workingdir, DIR_UP);
+    updatesignal(dcS4b);
+    chk("dc f2 rev aspect", dcS4b.aspect, SIG_ASPECT_YELLOW); // S3b RED
+    chk("dc f2 rev cancel", setroute("ZD ZC C"), undefined);
+    chk("dc f2 rev cancel off", dcS4b.state, SIG_STATE_OFF);
+    chk("dc f2 rev free",
+        dcCa2.state + dcJ2.state + dcF2.state + dcCb2.state, 0);
+    chk("dc f2 rev msgs", dcMsgs.length, 0);
+
+    // ---- fixture 2 A then N: setautoroute walk2 / corridor walk1 cross
+    // the J2<->F2 junction mirror (dir flips to UP before locking F2).
+    dcS3a.route_auto = 1;
+    chk("dc f2 a set", setroute("ZC ZD A"), undefined);
+    chk("dc f2 a msg", dcMsgs.pop(), "Automatic working enabled!");
+    chk("dc f2 a mode", dcS3a.mode, SIG_MODE_AUTO);
+    chk("dc f2 a f2 wd", dcF2.workingdir, DIR_UP);
+    chk("dc f2 a cb2 wd", dcCb2.workingdir, DIR_UP);
+    chk("dc f2 n reset", setroute("ZC ZD"), ERR_OK);
+    chk("dc f2 n msg", dcMsgs.pop(), "Automatic working disabled!");
+    chk("dc f2 n mode", dcS3a.mode, SIG_MODE_NOR);
+    chk("dc f2 n held", dcF2.state, STATE_RESERVED);
+    chk("dc f2 n cancel", setroute("ZC ZD C"), undefined);
+    chk("dc f2 n cancel off", dcS3a.state, SIG_STATE_OFF);
+    chk("dc f2 a free",
+        dcCa2.state + dcJ2.state + dcF2.state + dcCb2.state, 0);
+    chk("dc f2 a msgs", dcMsgs.length, 0);
+    dcS3a.route_auto = 0;
+
+    // ---- fixture 2 trains: flip on the junction edge both ways
+    const dcT3 = createtrain("ZDTR3", DIR_DN, 100);
+    chk("dc t3 ca2 free", dcCa2.state, STATE_FREE);
+    entertrain(dcT3, dcCa2);
+    chk("dc t3 c1", await dcStep(dcT3), "ZDJ2,ZDCA2");
+    chk("dc t3 c1 dir", dcT3.dir, DIR_DN);                  // no flip yet
+    chk("dc t3 c2", await dcStep(dcT3), "ZDF2,ZDJ2,ZDCA2");
+    chk("dc t3 c2 dir", dcT3.dir, DIR_UP);                  // mirror flip
+    chk("dc t3 c3", await dcStep(dcT3), "ZDCB2,ZDF2,ZDJ2,ZDCA2");
+    chk("dc t3 c3 dir", dcT3.dir, DIR_UP);
+    chk("dc t3 c4", await dcStep(dcT3), "ZDCB2,ZDF2,ZDJ2,ZDCA2");
+    dcPark(dcF2objs);
+    removetrain(dcT3);
+    chk("dc t3 gone", trainlist.indexOf(dcT3), -1);
+    chk("dc t3 free",
+        dcCa2.state + dcJ2.state + dcF2.state + dcCb2.state, 0);
+
+    const dcT4 = createtrain("ZDTR4", DIR_DN, 100);
+    chk("dc t4 cb2 free", dcCb2.state, STATE_FREE);
+    entertrain(dcT4, dcCb2);
+    chk("dc t4 c1", await dcStep(dcT4), "ZDF2,ZDCB2");
+    chk("dc t4 c1 dir", dcT4.dir, DIR_DN);                  // normal edge
+    chk("dc t4 c2", await dcStep(dcT4), "ZDJ2,ZDF2,ZDCB2");
+    chk("dc t4 c2 dir", dcT4.dir, DIR_UP);                  // mirror flip
+    chk("dc t4 c3", await dcStep(dcT4), "ZDCA2,ZDJ2,ZDF2,ZDCB2");
+    chk("dc t4 c3 dir", dcT4.dir, DIR_UP);
+    chk("dc t4 c4", await dcStep(dcT4), "ZDCA2,ZDJ2,ZDF2,ZDCB2");
+    dcPark(dcF2objs);
+    removetrain(dcT4);
+    chk("dc t4 gone", trainlist.indexOf(dcT4), -1);
+    chk("dc t4 free",
+        dcCa2.state + dcJ2.state + dcF2.state + dcCb2.state, 0);
+
+    // ---- splice the fixtures back out (list counts restored for tm2
+    // and phase2c); both junctions must be out of activejnlist already.
+    const dcCut = (list, objs) => {
+      for (const o of objs) {
+        const i = list.indexOf(o);
+        if (i >= 0) list.splice(i, 1);
+      }
+    };
+    dcCut(circuitlist, dcF1objs.concat(dcF2objs));
+    dcCut(junctionlist, [dcJ1, dcJ2]);
+    dcCut(signallist, [dcS1a, dcS1b, dcS2a, dcS2b,
+                       dcS3a, dcS3b, dcS4a, dcS4b]);
+    dcCut(activejnlist, [dcJ1, dcJ2]);                      // defensive
+    chk("dc splice circuit", circuitlist.length, dcC0);
+    chk("dc splice junction", junctionlist.length, dcJ0);
+    chk("dc splice signal", signallist.length, dcS0);
+    chk("dc splice train", trainlist.length, dcT0);
+    chk("dc msgs final", dcMsgs.length, 0);
+    printmessage = dcPrint0;
+    delta = dcDelta;
 
     // ------------------------------ trainmgr2.opp: pretrain load + spawn
     // Runs on the Tilburg panel: index.ttb / 800.ttb / cargo-dbs-im.ttb are
@@ -1445,7 +1814,9 @@ globalThis.__spikeDone = (async () => {
       chk("phase2c dlg1", dlgActive !== null, true);
       const fItem2 = dlgActive.def.items[0];
       chk("phase2c chooser type", fItem2.type, "choice");
-      fItem2.index = 1;                              // DenHaagHS (only panel)
+      const dhIdx = fItem2.choices
+        .findIndex(c => c.toUpperCase().indexOf("DENHAAGHS") >= 0);
+      fItem2.index = dhIdx >= 0 ? dhIdx + 1 : 1;     // DenHaagHS by name
       dlgPress(dlgActive.def.buttons[0]);
       for (let t = 0; t < 20 && dlgActive === null; t++) await Promise.resolve();
       chk("phase2c dlg2", dlgActive !== null, true);

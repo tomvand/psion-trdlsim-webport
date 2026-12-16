@@ -1,3 +1,15 @@
+// ============================================================================
+// TRDLsim - SIGNAL.OPP
+// Oorspronkelijk van tomvand (OPL). Deze wijziging geschreven door AI via
+// opencode (agent: opencode/mimo-v2.6-flash-free), 2026-12.
+// Wijziging (DIRCHANGE, alleen PROC updatesignal): de draaipunten van dir%
+// gebruiken nu edgeismirror (CIRCUIT.OPP) bij elk volgend objecttype; de
+// RESERVED-vergelijking vergelijkt met de looprichting dir% in plaats van
+// s@->dir%; de lock-release-walk herstart dir% vanaf het sein voor de
+// eerste stap en draait op de spiegelrand.
+// Externe projecten: geen.
+// License: MIT (c) tomvand
+// ==========================================================================
 PROC createsignal:(name$,dir%,block$,type%,x%,y%,sprite%,berthx%,berthy%,berthalign%)
 	LOCAL <signal*>addr@
 	addr@=ALLOC(SIZEOF(signal))
@@ -100,12 +112,11 @@ PROC updatesignal:(<signal*>s@)
 	dir%=s@->dir%
 	last@=NULL
 	cur@=getnextcircuit:(temp@,dir%,last@)
+	// RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+	// (zie edgeismirror), voor elk volgend objecttype
 	IF cur@<>NULL
-		IF PEEKW(cur@)=TYPE_CIRCUIT
-			c@=cur@
-			IF c@->dirchange%=1
-				dir%=oppositedir:(dir%)
-			ENDIF
+		IF edgeismirror:(temp@,cur@)
+			dir%=oppositedir:(dir%)
 		ENDIF
 	ENDIF
 	last@=temp@
@@ -134,7 +145,11 @@ PROC updatesignal:(<signal*>s@)
 				aspect%=SIG_ASPECT_RED
 				BREAK
 			ENDIF
-			IF (state%=STATE_RESERVED AND getcircuitworkingdir:(cur@)<>s@->dir%)
+			// RANDDIRCHANGE: vergelijk met de looprichting (dir%, al in het
+			// frame van cur@ na een spiegelrand), niet met de seinrichting -
+			// anders RED over een gespiegelde rand terwijl de rijweg vrij is.
+			// Voor panels zonder spiegelrand is dir%=s@->dir%, dus gelijk.
+			IF (state%=STATE_RESERVED AND getcircuitworkingdir:(cur@)<>dir%)
 				aspect%=SIG_ASPECT_RED
 				BREAK
 			ENDIF
@@ -166,12 +181,10 @@ PROC updatesignal:(<signal*>s@)
 		ENDIF
 		temp@=cur@
 		cur@=getnextcircuit:(temp@,dir%,last@)
+		// RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
 		IF cur@<>NULL
-			IF PEEKW(cur@)=TYPE_CIRCUIT
-				c@=cur@
-				IF c@->dirchange%=1
-					dir%=oppositedir:(dir%)
-				ENDIF
+			IF edgeismirror:(temp@,cur@)
+				dir%=oppositedir:(dir%)
 			ENDIF
 		ENDIF
 		last@=temp@
@@ -197,12 +210,15 @@ PROC updatesignal:(<signal*>s@)
 	// en verwijder locks
 	c@=s@->link@
 	c2@=c@
+	// RANDDIRCHANGE: dir% was de looprichting van de aspectbepaling (mogelijk
+	// al over een spiegelrand gedraaid en ver weg); hier opnieuw starten
+	// vanaf de seinrichting.
+	dir%=s@->dir%
 	c@=getnextcircuit:(c@,dir%,NULL)
+	// RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
 	IF c@<>NULL
-		IF PEEKW(c@)=TYPE_CIRCUIT
-			IF c@->dirchange%=1
-				dir%=oppositedir:(dir%)
-			ENDIF
+		IF edgeismirror:(c2@,c@)
+			dir%=oppositedir:(dir%)
 		ENDIF
 	ENDIF
 //	IF (aspect%=SIG_ASPECT_RED AND s@->lastaspect% <> SIG_ASPECT_RED AND c@->state%=STATE_BLOCKED) OR (s@->laststate%=STATE_BLOCKED AND c@->state%<>STATE_BLOCKED)
@@ -236,12 +252,10 @@ PROC updatesignal:(<signal*>s@)
 				ENDIF
 				temp@=cur@
 				cur@=getnextcircuit:(temp@,dir%,last@)
+				// RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
 				IF cur@<>NULL
-					IF PEEKW(cur@)=TYPE_CIRCUIT
-						c@=cur@
-						IF c@->dirchange%=1
-							dir%=oppositedir:(dir%)
-						ENDIF
+					IF edgeismirror:(temp@,cur@)
+						dir%=oppositedir:(dir%)
 					ENDIF
 				ENDIF
 				last@=temp@

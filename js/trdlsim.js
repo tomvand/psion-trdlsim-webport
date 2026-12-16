@@ -13,8 +13,9 @@
  * (see console.js/telephone.js headers). viewpresets%(20) -> Array(21)
  * (1-based slots, VIEW writes num*2+1/num*2+2). ev&(16) -> evNewWords()
  * (1-based words, events.js). TRUE=-1/FALSE=0 (parser stores 1 for
- * dirchange%/pair_asym% - the `%=TRUE` link checks never fire; latent bug
- * kept). SETBACKLIGHTBEHAVIOR/SETAUTOSWITCHOFFBEHAVIOR are EPOC no-ops
+ * dirchange%/pair_asym%; the dirchange link checks now compare =1 per the
+ * DIRCHANGE fix - the pair_asym%=TRUE link check (TRDLsim.opp:351) still
+ * never fires, latent bug kept). SETBACKLIGHTBEHAVIOR/SETAUTOSWITCHOFFBEHAVIOR are EPOC no-ops
  * here (defined below, called like the source). createtrainmanager is
  * called from PROC TRDLsim (trainmgr2.opp); demo1 (DEMO.OPP) is ported
  * but armed by startuserinput after TRDLsim returns, because the harness
@@ -245,14 +246,19 @@ async function linkallobjects() {
           } else {
             dir = jn.basedir;
           }
-          if (c2.dirchange === TRUE) {
-            dir = oppositedir(dir);
-          }
           if (c2.connect_name[dir] === jn.name) {
             c2.connect[dir] = jn;
           } else {
-            PRINT("Connection conflict: " + jn.name + " <-> " + c2.name);
-            errors += 1;
+            // RANDDIRCHANGE: de formule faalt - alleen bij een
+            // DIRCHANGE-circuit mag de naam in de tegengestelde slot staan
+            // (gespiegelde rand, zie edgeismirror).
+            dir = oppositedir(dir);
+            if (c2.dirchange === 1 && c2.connect_name[dir] === jn.name) {
+              c2.connect[dir] = jn;
+            } else {
+              PRINT("Connection conflict: " + jn.name + " <-> " + c2.name);
+              errors += 1;
+            }
           }
           j += 1;
           continue;
@@ -312,14 +318,20 @@ async function linkallobjects() {
         if (c2 !== null) {
           c.connect[j] = c2;
           dir = oppositedir(j);
-          if (c2.dirchange === TRUE) {
-            dir = oppositedir(dir);
-          }
           if (c2.connect_name[dir] === c.name) {
             c2.connect[dir] = c;
           } else {
-            PRINT("Connection conflict: " + c.name + " <-> " + c2.name);
-            errors += 1;
+            // RANDDIRCHANGE: geen tegenoverliggende naam - de rand is
+            // gespiegeld (beide kanten gebruiken hetzelfde slot, zie
+            // edgeismirror). Alleen toegestaan als een van beide circuits
+            // DIRCHANGE draagt.
+            if ((c.dirchange === 1 || c2.dirchange === 1) &&
+                c2.connect_name[j] === c.name) {
+              c2.connect[j] = c;
+            } else {
+              PRINT("Connection conflict: " + c.name + " <-> " + c2.name);
+              errors += 1;
+            }
           }
         } else {
           PRINT(c.connect_name[j] + " not found!");

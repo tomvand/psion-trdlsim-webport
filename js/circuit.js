@@ -17,8 +17,11 @@
  * (unreachable for parsed panels).
  * Latent source bugs kept: releasecircuitbysignal's junction branch reads
  * the unassigned LOCAL c@ (OPL UB) - the lockedbydirlock term is dropped
- * here with a comment; `dirchange%=TRUE` stores 1 while TRUE is -1, so
- * link-time `IF ...%=TRUE` checks never fire (same for pair_asym%).
+ * here with a comment; the pair_asym%=TRUE link check (TRDLsim.opp:351)
+ * never fires (parser stores 1), latent bug kept - the dirchange link
+ * checks were repaired to =1 by the DIRCHANGE fix (RANDDIRCHANGE in
+ * trdlsim.js). edgeismirror below is the topology helper for that fix
+ * (CIRCUIT.OPP pendant).
  * License: MIT (c) tomvand
  * ========================================================================== */
 
@@ -290,6 +293,54 @@ function getnextcircuit(cur, dir, last) {
     gIPRINT("ERROR: Current circuit is of unknown type!");
     return null;
   }
+}
+
+// Bepaal of de rand tussen a en b de ene gespiegelde (DIRCHANGE-)rand van a
+// is. Pure topologie: kijkt alleen naar de slotindeling van de connect-velden
+// en de wisselbeenformule, NIET naar dirchange% - de link pass
+// (linkallobjects in trdlsim.js) bepaalt of een spiegelrand is toegestaan.
+// Returned 1 als de rand gespiegeld is, 0 anders. Zie edgeismirror in
+// CIRCUIT.OPP (letterlijke pendant).
+function edgeismirror(a, b) {
+  if (a === null || b === null) return 0;
+  const type = a.type;
+  const btype = b.type;
+  let c = null, c2 = null, j = null;
+  if (type === TYPE_JUNCTION && btype === TYPE_CIRCUIT) {
+    c = b; j = a;                       // verwissel: circuit als eerste
+  } else if (type === TYPE_CIRCUIT && btype === TYPE_CIRCUIT) {
+    c = a; c2 = b;
+  } else if (type === TYPE_CIRCUIT && btype === TYPE_JUNCTION) {
+    c = a; j = b;
+  } else {
+    return 0;
+  }
+  if (c2 !== null) {
+    // Circuit<->circuit: gespiegeld als beide kanten hetzelfde slot
+    // gebruiken (normaal: tegenoverliggende slots).
+    let slot = 0;
+    for (let i = DIR_UP; i <= DIR_DN; i += 1) {
+      if (c.connect[i] === c2) slot = i;
+    }
+    if (slot === 0) return 0;
+    for (let i = DIR_UP; i <= DIR_DN; i += 1) {
+      if (c2.connect[i] === c) return i === slot ? 1 : 0;
+    }
+    return 0;
+  }
+  // Circuit<->wissel: zoek het been dat naar het circuit wijst
+  let leg = 0;
+  for (let i = JN_DIR_BASE; i <= JN_DIR_ALT; i += 1) {
+    if (j.connect[i] === c) leg = i;
+  }
+  if (leg === 0) return 0;
+  const expected = leg === JN_DIR_BASE ? oppositedir(j.basedir) : j.basedir;
+  let slot = 0;
+  for (let i = DIR_UP; i <= DIR_DN; i += 1) {
+    if (c.connect[i] === j) slot = i;
+  }
+  if (slot === 0 || slot === expected) return 0;
+  return 1;
 }
 
 function getcircuitstate(circ) {

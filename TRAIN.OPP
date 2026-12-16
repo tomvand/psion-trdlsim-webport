@@ -1,3 +1,15 @@
+// ============================================================================
+// TRDLsim - TRAIN.OPP
+// Oorspronkelijk van tomvand (OPL). Deze wijziging geschreven door AI via
+// opencode (agent: opencode/mimo-v2.6-flash-free), 2026-12.
+// Wijziging (DIRCHANGE, alleen PROC updatetrain): de dir%-flip is verplaatst
+// van "bij het betreden van een DIRCHANGE-circuit" naar "bij het
+// oversteken van de gespiegelde rand" (tmpobj@ + edgeismirror in
+// CIRCUIT.OPP), voor het wegschrijven van workingdir - werkt nu ook als het
+// volgende object een wissel is. Nieuwe LOCAL tmpobj@.
+// Externe projecten: geen.
+// License: MIT (c) tomvand
+// ==========================================================================
 PROC createtrain:(name$,dir%,length%)
 	LOCAL <train*>t@
 	// Reserveer geheugen
@@ -105,6 +117,7 @@ ENDP
 
 PROC updatetrain:(<train*>t@)
 	LOCAL speed%, ptr@, dist%, <circuit*>circ@
+	LOCAL tmpobj@
 	LOCAL <signal*>s@, dir%, i%, num%
 	LOCAL <circuit*>next@, <signal*>nextsig@
 	LOCAL <timetable*>ttb@
@@ -474,18 +487,22 @@ PROC updatetrain:(<train*>t@)
 //		WHILE dist%<positie
 		IF dist%<positie	// IF ipv WHILE zodat maar 1 circuit per update binnen wordt gereden
 			// Voeg nieuw circuit toe
+			// RANDDIRCHANGE: onthoud het object waarvandaan gestapt wordt
+			tmpobj@=circ@
 			circ@=getnextcircuit:(circ@,t@->dir%,NULL)
 //			IF circ@=NULL
 //				// Einde rails (portaal)
 //				BREAK
 //			ENDIF
 			IF circ@<>NULL
+				// RANDDIRCHANGE: draai bij het oversteken van de gespiegelde
+				// rand (zie edgeismirror) - ook als het volgende object een
+				// wissel is; voor het wegschrijven van workingdir hieronder
+				IF edgeismirror:(tmpobj@,circ@)
+					t@->dir%=oppositedir:(t@->dir%)
+				ENDIF
 				IF PEEKW(circ@)=TYPE_CIRCUIT
 					dist%+=circ@->length%
-					// Kijk of richting trein verandert
-					IF circ@->dirchange%=1
-						t@->dir%=oppositedir:(t@->dir%)
-					ENDIF
 				ELSE
 					dist%+=PEEKW(circ@+OFFSETOF(junction,length%))
 				ENDIF

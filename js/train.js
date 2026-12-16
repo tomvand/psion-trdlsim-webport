@@ -31,7 +31,8 @@
  * read on the float list (JS [i] indexes correctly, hiding it) and the
  * non-short-circuit OOB when no split point exists (unreachable with
  * shipped data); ACTY_CHANGE reads pt@->ttb@ when tmgrloadpretrain may
- * return NULL. dirchange%=1 fires (parser stores 1, not TRUE).
+ * return NULL. The updatetrain dirchange entry-flip was replaced by the
+ * edgeismirror edge-crossing flip (DIRCHANGE fix, RANDDIRCHANGE below).
  * updatedelay: INT(time-ttime) then divide-long = Lua floor division
  * (ops.lua DivideInt); JS Math.floor(INT(...) / 60).
  * License: MIT (c) tomvand
@@ -525,14 +526,18 @@ async function updatetrain(t) {
     dist = 0;
     if (dist < positie) {
       // Voeg nieuw circuit toe
+      // RANDDIRCHANGE: onthoud het object waarvandaan gestapt wordt
+      const steppedFrom = circ;
       circ = getnextcircuit(circ, t.dir, null);
       if (circ !== null) {
+        // RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+        // (zie edgeismirror) - ook als het volgende object een wissel is;
+        // vóór het wegschrijven van workingdir hieronder
+        if (edgeismirror(steppedFrom, circ)) {
+          t.dir = oppositedir(t.dir);
+        }
         if (circ.type === TYPE_CIRCUIT) {
           dist += circ.length;
-          // Kijk of richting trein verandert
-          if (circ.dirchange === 1) {
-            t.dir = oppositedir(t.dir);
-          }
         } else {
           dist += circ.length;  // junction length
         }

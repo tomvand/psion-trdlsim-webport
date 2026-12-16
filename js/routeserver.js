@@ -68,6 +68,11 @@
  *   original omitted (bestavoid%/bestroute@/bestdir@/avoid%/workingdir%/
  *   dirname$/dbg$/dbgobj@/tmpdir%); commented-out blocks omitted (pair
  *   forcing :255-291, debug printmessages, PAUSE).
+ * - DIRCHANGE flips (tomvand decision 2026-12-16, sites match
+ *   routeserver.opp for the Psion backport): searchdir/t.dir now flip on
+ *   crossing the mirrored edge (edgeismirror in circuit.js, RANDDIRCHANGE
+ *   comments), not on entry to a dirchange circuit; works when the next
+ *   object is a junction too.
  * License: MIT (c) tomvand
  * ========================================================================== */
 
@@ -268,6 +273,16 @@ function setroute(route) {
           c = obj;
           obj = c.connect[searchdir];
         }
+        // RANDDIRCHANGE: draai searchdir als de net gestapte rand de
+        // gespiegelde rand is - voor elk volgend objecttype, niet alleen
+        // circuits (spiegelrand kan op een wissel liggen). Zie edgeismirror.
+        tmp = routelist.length - 1;
+        if (tmp >= 0) {
+          tmpobj = routelist[tmp];
+          if (obj !== null && edgeismirror(tmpobj, obj)) {
+            searchdir = oppositedir(searchdir);
+          }
+        }
         routelist = addptrlist(routelist, obj);
         dir = addintlist(dir, DIR_NONE);
         // Evalueer gevonden object
@@ -291,9 +306,8 @@ function setroute(route) {
           }
         } else if (obj.type === TYPE_CIRCUIT) {
           c = obj;
-          if (c.dirchange === 1) {
-            searchdir = oppositedir(searchdir);
-          }
+          // RANDDIRCHANGE: de draai gebeurt al bij het stappen
+          // (edgeismirror hierboven), niet meer bij het evalueren
           tmp = oppositedir(searchdir);
           if (c.signal[tmp] !== null) {
             s = c.signal[tmp];
@@ -326,15 +340,16 @@ function setroute(route) {
       } else {
         // Verlaat huidig object
         tmp = routelist.length - 1;
+        // RANDDIRCHANGE: vorig route-object bepaalt of de draai bij het
+        // betreden ongedaan gemaakt moet worden - dezelfde rand als bij het
+        // toevoegen. Vooruit voor het verwijderen.
+        tmpobj = tmp > 0 ? routelist[tmp - 1] : null;
         routelist = removeptrfromlist(routelist, tmp);
         dir = removeintfromlist(dir, tmp);
         if (obj === null) {
           // ignore
-        } else if (obj.type === TYPE_CIRCUIT) {
-          c = obj;
-          if (c.dirchange === 1) {
-            searchdir = oppositedir(searchdir);
-          }
+        } else if (edgeismirror(tmpobj, obj)) {
+          searchdir = oppositedir(searchdir);
         } else if (obj.type === TYPE_JUNCTION) {
           jn = obj;
         }
@@ -380,11 +395,14 @@ function isrouteavailable(route, dir, searchdir, mode) {
   i -= 1;
   while (i >= 0 && result === ERR_OK) {
     obj = route[i];
+    // RANDDIRCHANGE: draai bij het oversteken van de rand van het vorige
+    // route-object (gelijk welk type - de spiegelrand kan op een wissel
+    // liggen). Zie edgeismirror.
+    if (edgeismirror(route[i + 1], obj)) {
+      walkdir = oppositedir(walkdir);
+    }
     if (obj.type === TYPE_CIRCUIT) {
       c = obj;
-      if (c.dirchange === 1) {
-        walkdir = oppositedir(walkdir);
-      }
       if (canlockcircuitbysignal(c, walkdir, s) === CANLOCK_NO ||
           (canlockcircuitbysignal(c, walkdir, s) === CANLOCK_SHUNT && mode !== "R")) {
         result = SIMERR_CIRCUITLOCKED;
@@ -434,11 +452,13 @@ function activateroute(route, dir, searchdir, mode) {
   i -= 1;
   while (i >= 0) {
     obj = route[i];
+    // RANDDIRCHANGE: draai bij het oversteken van de rand van het vorige
+    // route-object (gelijk welk type). Zie edgeismirror.
+    if (edgeismirror(route[i + 1], obj)) {
+      walkdir = oppositedir(walkdir);
+    }
     if (obj.type === TYPE_CIRCUIT) {
       c = obj;
-      if (c.dirchange === 1) {
-        walkdir = oppositedir(walkdir);
-      }
       lockcircuitbysignal(c, walkdir, s);
       s.locklist = addptrlist(s.locklist, c);
       if (c.signal[walkdir] !== null && i > 0) {
@@ -504,6 +524,7 @@ function cancelroute(start, end) {
     // Check route from signal
     c = s.link;
     searchdir = s.dir;
+    tmpobj = c;
     obj = getnextcircuit(c, searchdir, null);
     result = ERR_OK;
     while (true) {
@@ -511,11 +532,13 @@ function cancelroute(start, end) {
         result = SIMERR_NOTAVAILABLE;
         break;
       }
+      // RANDDIRCHANGE: draai bij het oversteken van de rand vanaf het
+      // vorige object (zie edgeismirror), vóór de controles hieronder
+      if (edgeismirror(tmpobj, obj)) {
+        searchdir = oppositedir(searchdir);
+      }
       if (obj.type === TYPE_CIRCUIT) {
         c = obj;
-        if (c.dirchange === 1) {
-          searchdir = oppositedir(searchdir);
-        }
         if (c.lockedbysignal !== s) {
           // IF NOT(c@->state%=STATE_RESERVED OR c@->lockedbysignal@=s@)
           //   //niet veilig!
@@ -547,6 +570,7 @@ function cancelroute(start, end) {
           break;
         }
       }
+      tmpobj = obj;
       obj = getnextcircuit(obj, searchdir, null);
     }
     if (result !== ERR_OK) {
@@ -579,16 +603,19 @@ function cancelroute(start, end) {
     updatesignal(s);
     // Zoek en cancel alle seinen in route
     searchdir = s.dir;
+    tmpobj = c;
     obj = c.connect[searchdir];
     while (true) {
       if (obj === null) {
         break;
       }
+      // RANDDIRCHANGE: draai bij het oversteken van de rand vanaf het
+      // vorige object (zie edgeismirror), vóór de afhandeling hieronder
+      if (edgeismirror(tmpobj, obj)) {
+        searchdir = oppositedir(searchdir);
+      }
       if (obj.type === TYPE_CIRCUIT) {
         c = obj;
-        if (c.dirchange === 1) {
-          searchdir = oppositedir(searchdir);
-        }
         // Kijk of dit het laatste circuit is
         tmp = oppositedir(searchdir);         // routeserver.opp:669 (as-is)
         if (c.signal[tmp] !== null) {
@@ -624,6 +651,7 @@ function cancelroute(start, end) {
           }
         }
       }
+      tmpobj = obj;
       obj = getnextcircuit(obj, searchdir, null);
     } // Cancel route
     break;                                    // Route is gecanceld
@@ -670,6 +698,8 @@ function findautoroutecorridor(start, end) {
         result = 0;
         break;
       }
+      // RANDDIRCHANGE: onthoud waarvandaan gestapt wordt
+      const steppedFrom = obj;
       if (obj.type === TYPE_JUNCTION) {
         jn = obj;
         if (jn.basedir === dir) {
@@ -679,10 +709,12 @@ function findautoroutecorridor(start, end) {
         }
       } else {
         c = obj;
-        if (c.dirchange === 1) {
-          dir = oppositedir(dir);
-        }
         obj = c.connect[dir];
+      }
+      // RANDDIRCHANGE: draai bij het oversteken van de rand naar het
+      // volgende object (zie edgeismirror), vóór het examineren
+      if (obj !== null && edgeismirror(steppedFrom, obj)) {
+        dir = oppositedir(dir);
       }
 
       // Examine next object (word@0 = neither type)
@@ -762,6 +794,8 @@ function setautoroute(start, end) {
   }
   while (true) {
     // Find next object (obj non-null: walk1 succeeded over this path)
+    // RANDDIRCHANGE: onthoud waarvandaan gestapt wordt
+    const steppedFrom = obj;
     if (obj.type === TYPE_JUNCTION) {
       jn = obj;
       if (jn.basedir === dir) {
@@ -771,10 +805,12 @@ function setautoroute(start, end) {
       }
     } else {
       c = obj;
-      if (c.dirchange === 1) {
-        dir = oppositedir(dir);
-      }
       obj = c.connect[dir];
+    }
+    // RANDDIRCHANGE: draai bij het oversteken van de rand naar het
+    // volgende object (zie edgeismirror), vóór het examineren
+    if (obj !== null && edgeismirror(steppedFrom, obj)) {
+      dir = oppositedir(dir);
     }
 
     // Examine next object (word@0 = neither type)

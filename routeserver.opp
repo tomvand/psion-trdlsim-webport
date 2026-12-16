@@ -1,3 +1,15 @@
+// ============================================================================
+// TRDLsim - routeserver.opp
+// Oorspronkelijk van tomvand (OPL). Deze wijziging geschreven door AI via
+// opencode (agent: opencode/mimo-v2.6-flash-free), 2026-12.
+// Wijziging (DIRCHANGE): de draaipunten van searchdir/t.dir zijn verplaatst
+// van "flip bij betreden van een DIRCHANGE-circuit" naar "flip bij het
+// oversteken van de gespiegelde rand" (edgeismirror in CIRCUIT.OPP, ook als
+// het volgende object een wissel is); nieuwe LOCAL tmpobj@ in de
+// betrokken PROC's. Verder geen logica gewijzigd.
+// Externe projecten: geen.
+// License: MIT (c) tomvand
+// ==========================================================================
 PROC setroute:(route$)
 	// DEBUG
 	LOCAL dirname$(255)
@@ -229,6 +241,18 @@ PROC setroute:(route$)
 //					printmessage:("Expand from "+c@->name$+" "+dirname$)
 					obj@=c@->connect@(searchdir%)
 				ENDIF
+				// RANDDIRCHANGE: draai searchdir als de net gestapte rand
+				// de gespiegelde rand is - voor elk volgend objecttype,
+				// niet alleen circuits (spiegelrand kan op een wissel liggen).
+				tmp%=PEEKW(route@)-1
+				IF tmp%>=0
+					tmpobj@=PEEKL(route@+2+4*tmp%)
+					IF obj@<>NULL
+						IF edgeismirror:(tmpobj@,obj@)
+							searchdir%=oppositedir:(searchdir%)
+						ENDIF
+					ENDIF
+				ENDIF
 				route@=addptrlist:(route@,obj@)
 				dir@=addintlist:(dir@,DIR_NONE)
 				// Evalueer gevonden object
@@ -292,9 +316,8 @@ PROC setroute:(route$)
 				ELSEIF PEEKW(obj@)=TYPE_CIRCUIT
 					c@=obj@
 //					printmessage:("Evaluate "+c@->name$)
-					IF c@->dirchange%=1
-						searchdir%=oppositedir:(searchdir%)
-					ENDIF
+					// RANDDIRCHANGE: de draai gebeurt al bij het stappen
+					// (edgeismirror hierboven), niet meer bij het evalueren
 					tmp%=oppositedir:(searchdir%)
 					IF c@->signal@(tmp%)<>NULL
 						s@=c@->signal@(tmp%)
@@ -351,16 +374,20 @@ PROC setroute:(route$)
 				// Verlaat huidig object
 //				printmessage:("Retract from ("+NUM$(obj@,10)+")")
 				tmp%=PEEKW(route@)-1
+				// RANDDIRCHANGE: vorig route-object bepaalt of de draai bij
+				// het betreden ongedaan gemaakt moet worden - dezelfde rand
+				// als bij het toevoegen. Vooruit voor het verwijderen.
+				tmpobj@=NULL
+				IF tmp%>0
+					tmpobj@=PEEKL(route@+2+4*(tmp%-1))
+				ENDIF
 				route@=removeptrfromlist:(route@,tmp%)
 				dir@=removeintfromlist:(dir@,tmp%)
 				IF obj@=NULL
 					// ignore
-				ELSEIF PEEKW(obj@)=TYPE_CIRCUIT
-					c@=obj@
+				ELSEIF edgeismirror:(tmpobj@,obj@)
 //					printmessage:("Retract from "+c@->name$)
-					IF c@->dirchange%=1
-						searchdir%=oppositedir:(searchdir%)
-					ENDIF
+					searchdir%=oppositedir:(searchdir%)
 				ELSEIF PEEKW(obj@)=TYPE_JUNCTION
 					jn@=obj@
 //					printmessage:("Retract from "+jn@->name$)
@@ -434,6 +461,7 @@ PROC isrouteavailable:(route@,dir@,searchdir%,mode$)
 	LOCAL dir%, tgtdir%
 	LOCAL obj@,<signal*>s@,<circuit*>c@,<junction*>jn@
 	LOCAL i%
+	LOCAL tmp%, tmpobj@
 	
 //	printmessage:("isrouteavailable:")
 	
@@ -451,11 +479,15 @@ PROC isrouteavailable:(route@,dir@,searchdir%,mode$)
 	i%-=1
 	WHILE i%>=0 AND result%=ERR_OK
 		obj@=PEEKL(route@+2+4*i%)
+		// RANDDIRCHANGE: draai bij het oversteken van de rand van het
+		// vorige route-object (gelijk welk type - de spiegelrand kan op
+		// een wissel liggen). Zie edgeismirror.
+		tmpobj@=PEEKL(route@+2+4*(i%+1))
+		IF edgeismirror:(tmpobj@,obj@)
+			dir%=oppositedir:(dir%)
+		ENDIF
 		IF PEEKW(obj@)=TYPE_CIRCUIT
 			c@=obj@
-			IF c@->dirchange%=1
-				dir%=oppositedir:(dir%)
-			ENDIF
 			IF canlockcircuitbysignal:(c@,dir%,s@)=CANLOCK_NO OR (canlockcircuitbysignal:(c@,dir%,s@)=CANLOCK_SHUNT AND mode$<>"R")
 				result%=SIMERR_CIRCUITLOCKED
 			ENDIF
@@ -486,6 +518,7 @@ PROC activateroute:(route@,dir@,searchdir%,mode$)
 	LOCAL obj@,<signal*>s@,<circuit*>c@,<junction*>jn@
 	LOCAL <signal*>tmpsig@
 	LOCAL i%
+	LOCAL tmp%, tmpobj@
 	
 //	printmessage:("activateroute:")
 	
@@ -506,11 +539,14 @@ PROC activateroute:(route@,dir@,searchdir%,mode$)
 	i%-=1
 	WHILE i%>=0
 		obj@=PEEKL(route@+2+4*i%)
+		// RANDDIRCHANGE: draai bij het oversteken van de rand van het
+		// vorige route-object (gelijk welk type). Zie edgeismirror.
+		tmpobj@=PEEKL(route@+2+4*(i%+1))
+		IF edgeismirror:(tmpobj@,obj@)
+			dir%=oppositedir:(dir%)
+		ENDIF
 		IF PEEKW(obj@)=TYPE_CIRCUIT
 			c@=obj@
-			IF c@->dirchange%=1
-				dir%=oppositedir:(dir%)
-			ENDIF
 			lockcircuitbysignal:(c@,dir%,s@)
 			s@->locklist@=addptrlist:(s@->locklist@,c@)
 			IF c@->signal@(dir%)<>NULL AND i%>0
@@ -545,6 +581,7 @@ PROC cancelroute:(start$,end$)
 	LOCAL i%, num%
 	LOCAL obj@, <circuit*>c@, <junction*>jn@, <signal*>s@
 	LOCAL tmp%,<signal*>tmpsig@
+	LOCAL tmpobj@
 	LOCAL startsignallist@
 	LOCAL searchdir%, result%
 	
@@ -578,6 +615,7 @@ PROC cancelroute:(start$,end$)
 		// Check route from signal
 		c@=s@->link@
 		searchdir%=s@->dir%
+		tmpobj@=c@
 		obj@=getnextcircuit:(c@,searchdir%,NULL)
 		result%=ERR_OK
 		WHILE TRUE
@@ -585,11 +623,13 @@ PROC cancelroute:(start$,end$)
 				result%=SIMERR_NOTAVAILABLE
 				BREAK
 			ENDIF
+			// RANDDIRCHANGE: draai bij het oversteken van de rand vanaf het
+			// vorige object (zie edgeismirror), voor de controles hieronder
+			IF edgeismirror:(tmpobj@,obj@)
+				searchdir%=oppositedir:(searchdir%)
+			ENDIF
 			IF PEEKW(obj@)=TYPE_CIRCUIT
 				c@=obj@
-				IF c@->dirchange%=1
-					searchdir%=oppositedir:(searchdir%)
-				ENDIF
 				IF c@->lockedbysignal@<>s@
 //				IF NOT(c@->state%=STATE_RESERVED OR c@->lockedbysignal@=s@)	//niet veilig!
 					result%=SIMERR_NOTAVAILABLE
@@ -621,6 +661,7 @@ PROC cancelroute:(start$,end$)
 					BREAK
 				ENDIF
 			ENDIF
+			tmpobj@=obj@
 			obj@=getnextcircuit:(obj@,searchdir%,NULL)
 		ENDWH
 		IF result%<>ERR_OK
@@ -652,6 +693,7 @@ PROC cancelroute:(start$,end$)
 		// Zoek en cancel alle seinen in route
 		searchdir%=s@->dir%
 //		obj@=getnextcircuit:(obj@,searchdir%,NULL)
+		tmpobj@=c@
 		obj@=c@->connect@(searchdir%)
 		WHILE 1
 //			printmessage:("stap")
@@ -659,12 +701,14 @@ PROC cancelroute:(start$,end$)
 //				printmessage:("obj@ is NULL!")
 				BREAK
 			ENDIF
+			// RANDDIRCHANGE: draai bij het oversteken van de rand vanaf het
+			// vorige object (zie edgeismirror), voor de afhandeling hieronder
+			IF edgeismirror:(tmpobj@,obj@)
+				searchdir%=oppositedir:(searchdir%)
+			ENDIF
 			IF PEEKW(obj@)=TYPE_CIRCUIT
 				c@=obj@
 //				printmessage:("Circuit "+c@->name$)
-				IF c@->dirchange%=1
-					searchdir%=oppositedir:(searchdir%)
-				ENDIF
 //				printmessage:("Kijk of dit het laatste circuit is")
 				tmp%=oppositedir:(searchdir%)
 				IF c@->signal@(tmp%)<>NULL
@@ -695,6 +739,7 @@ PROC cancelroute:(start$,end$)
 				ENDIF
 			ENDIF
 //			printmessage:("object afgehandeld, zoek volgende")
+			tmpobj@=obj@
 			obj@=getnextcircuit:(obj@,searchdir%,NULL)
 		ENDWH // Cancel route
 //		printmessage:("Gehele route is gecanceled")
@@ -708,6 +753,7 @@ ENDP
 PROC setautoroute:(start$,end$)
 	LOCAL num%,i%,<signal*>s@
 	LOCAL obj@,<circuit*>c@,<junction*>jn@,dir%
+	LOCAL tmpobj@
 	LOCAL result%
 	LOCAL deactivate%
 	LOCAL signals@, tmpdir%, <signal*>tmpsig@
@@ -748,6 +794,8 @@ PROC setautoroute:(start$,end$)
 				result%=0
 				BREAK
 			ENDIF
+			// RANDDIRCHANGE: onthoud waarvandaan gestapt wordt
+			tmpobj@=obj@
 			IF PEEKW(obj@)=TYPE_JUNCTION
 				jn@=obj@
 //				printmessage:("Next ["+jn@->name$+"]")
@@ -759,10 +807,14 @@ PROC setautoroute:(start$,end$)
 			ELSE
 				c@=obj@
 //				printmessage:("Next ["+c@->name$+"]")
-				IF c@->dirchange%=1
+				obj@=c@->connect@(dir%)
+			ENDIF
+			// RANDDIRCHANGE: draai bij het oversteken van de rand naar het
+			// volgende object (zie edgeismirror), voor het examineren
+			IF obj@<>NULL
+				IF edgeismirror:(tmpobj@,obj@)
 					dir%=oppositedir:(dir%)
 				ENDIF
-				obj@=c@->connect@(dir%)
 			ENDIF
 			
 			// Examine next object
@@ -830,31 +882,37 @@ PROC setautoroute:(start$,end$)
 	IF s@->locklist@=NULL
 		s@->locklist@=createlist:
 	ENDIF
-	signals@=createlist:
-	signals@=addptrlist:(signals@,s@)
-	WHILE 1
-		// Find next object
-		IF PEEKW(obj@)=TYPE_JUNCTION
-			jn@=obj@
-//			printmessage:("Next ["+jn@->name$+"]")
-			IF jn@->basedir%=dir%
-				obj@=jn@->connect@(JN_DIR_BASE)
+		signals@=createlist:
+		signals@=addptrlist:(signals@,s@)
+		WHILE 1
+			// Find next object
+			// RANDDIRCHANGE: onthoud waarvandaan gestapt wordt
+			tmpobj@=obj@
+			IF PEEKW(obj@)=TYPE_JUNCTION
+				jn@=obj@
+//				printmessage:("Next ["+jn@->name$+"]")
+				IF jn@->basedir%=dir%
+					obj@=jn@->connect@(JN_DIR_BASE)
+				ELSE
+					obj@=jn@->connect@(JN_DIR_NOR)
+				ENDIF
 			ELSE
-				obj@=jn@->connect@(JN_DIR_NOR)
+				c@=obj@
+//				printmessage:("Next ["+c@->name$+"]")
+				obj@=c@->connect@(dir%)
 			ENDIF
-		ELSE
-			c@=obj@
-//			printmessage:("Next ["+c@->name$+"]")
-			IF c@->dirchange%=1
-				dir%=oppositedir:(dir%)
+			// RANDDIRCHANGE: draai bij het oversteken van de rand naar het
+			// volgende object (zie edgeismirror), voor het examineren
+			IF obj@<>NULL
+				IF edgeismirror:(tmpobj@,obj@)
+					dir%=oppositedir:(dir%)
+				ENDIF
 			ENDIF
-			obj@=c@->connect@(dir%)
-		ENDIF
-		
-		// Examine next object
-		IF PEEKW(obj@)=TYPE_CIRCUIT
-			c@=obj@
-//			printmessage:("Lock ["+c@->name$+"]")
+			
+			// Examine next object
+			IF PEEKW(obj@)=TYPE_CIRCUIT
+				c@=obj@
+//				printmessage:("Lock ["+c@->name$+"]")
 			IF c@->lockedbysignal@<>s@
 				lockcircuitbysignal:(c@,dir%,s@)
 				s@->locklist@=addptrlist:(s@->locklist@,c@)

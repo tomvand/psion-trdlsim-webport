@@ -1,3 +1,13 @@
+// ============================================================================
+// TRDLsim - CIRCUIT.OPP
+// Oorspronkelijk van tomvand (OPL). Deze wijziging geschreven door AI via
+// opencode (agent: opencode/mimo-v2.6-flash-free), 2026-12.
+// Wijziging (DIRCHANGE): nieuwe PROC edgeismirror toegevoegd - pure
+// topologie die bepaalt of de rand tussen twee objecten de ene gespiegelde
+// (DIRCHANGE-)rand is; geen bestaande PROC's gewijzigd.
+// Externe projecten: geen.
+// License: MIT (c) tomvand
+// ==========================================================================
 PROC createcircuit:(name$,up_name$,dn_name$,len%,lim%)
 	LOCAL <circuit*>addr@
 	addr@=ALLOC(SIZEOF(circuit))
@@ -295,6 +305,97 @@ PROC getnextcircuit:(cur@,dir%,last@)
 		gPRINT "junction name: "+j@->name$
 		GET
 	ENDIF
+ENDP
+
+// Bepaal of de rand tussen a@ en b@ de ene gespiegelde (DIRCHANGE-)rand van
+// a@ is. Pure topologie: kijkt alleen naar de slotindeling van de
+// connect-velden en de wisselbeenformule, NIET naar dirchange% - de
+// link-pass (linkallobjects in TRDLsim.opp) bepaalt of een spiegelrand is
+// toegestaan. Returned 1 als de rand gespiegeld is, 0 anders.
+// Circuit<->circuit: gespiegelde rand als beide kanten hetzelfde slot
+//   gebruiken (normaal: tegenoverliggende slots).
+// Circuit<->wissel: gespiegeld als het slot van het circuit op de wissel
+//   afwijkt van de formule (BASE -> oppositedir(basedir), NOR/ALT ->
+//   basedir), dezelfde formule als de link-pass.
+// Wissel<->wissel en onbekende types: nooit gespiegeld.
+PROC edgeismirror:(a@,b@)
+	LOCAL type%, btype%
+	LOCAL <circuit*>c@, <circuit*>c2@
+	LOCAL <junction*>j@
+	LOCAL slot%, expected%, i%
+	IF a@=NULL OR b@=NULL
+		RETURN 0
+	ENDIF
+	type%=PEEKW(a@)
+	btype%=PEEKW(b@)
+	IF type%=TYPE_JUNCTION AND btype%=TYPE_CIRCUIT
+		// Verwissel zodat het circuit als eerste argument staat
+		c@=b@
+		j@=a@
+	ELSEIF type%=TYPE_CIRCUIT AND btype%=TYPE_CIRCUIT
+		c@=a@
+		c2@=b@
+	ELSEIF type%=TYPE_CIRCUIT AND btype%=TYPE_JUNCTION
+		c@=a@
+		j@=b@
+	ELSE
+		RETURN 0
+	ENDIF
+	IF c2@<>NULL
+		// Circuit<->circuit: gespiegeld als beide kanten hetzelfde slot
+		// gebruiken (normaal: tegenoverliggende slots).
+		slot%=0
+		i%=DIR_UP
+		WHILE i%<=DIR_DN
+			IF c@->connect@(i%)=c2@
+				slot%=i%
+			ENDIF
+			i%+=1
+		ENDWH
+		IF slot%=0
+			RETURN 0
+		ENDIF
+		i%=DIR_UP
+		WHILE i%<=DIR_DN
+			IF c2@->connect@(i%)=c@
+				IF i%=slot%
+					RETURN 1
+				ENDIF
+				RETURN 0
+			ENDIF
+			i%+=1
+		ENDWH
+		RETURN 0
+	ENDIF
+	// Circuit<->wissel: zoek het been dat naar het circuit wijst
+	slot%=0
+	i%=JN_DIR_BASE
+	WHILE i%<=JN_DIR_ALT
+		IF j@->connect@(i%)=c@
+			slot%=i%
+		ENDIF
+		i%+=1
+	ENDWH
+	IF slot%=0
+		RETURN 0
+	ENDIF
+	IF slot%=JN_DIR_BASE
+		expected%=oppositedir:(j@->basedir%)
+	ELSE
+		expected%=j@->basedir%
+	ENDIF
+	slot%=0
+	i%=DIR_UP
+	WHILE i%<=DIR_DN
+		IF c@->connect@(i%)=j@
+			slot%=i%
+		ENDIF
+		i%+=1
+	ENDWH
+	IF slot%=0 OR slot%=expected%
+		RETURN 0
+	ENDIF
+	RETURN 1
 ENDP
 
 PROC getcircuitstate:(circ@)

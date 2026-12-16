@@ -52,8 +52,10 @@ bugfix pass.
   event semantics, string semantics etc. follow OpoLua (see
   `tmp/opolua/core/src/`).
 - Dutch comments from the original sources are kept. No `.md` docs beyond
-  AGENTS.md — the single exception is the gitignored `vibe/` notes folder
-  (see Build & test), which is scratch and not documentation. Design
+  AGENTS.md — exceptions: the gitignored `vibe/` notes folder (see Build &
+  test), which is scratch and not documentation, and `tools/dirchange.md`
+  (panel-authoring instructions, explicitly requested by tomvand
+  2026-12-16). Design
   decisions go as comments in runtime files. Do not add comments beyond
   documented semantics.
 - Fidelity only needs to cover paths the real game can trigger (all real

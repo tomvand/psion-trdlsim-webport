@@ -15,6 +15,10 @@
  * field, never read). nextsig/dir/last/temp are function-locals shared
  * across the aspect walk and the berth-passing block exactly as in OPL
  * (LOCAL zero-init, no reset between the two sections).
+ * DIRCHANGE (2026-12, matches SIGNAL.OPP for the Psion backport): the
+ * dir% flips use edgeismirror (circuit.js) at each aspect-walk step; the
+ * RESERVED compare uses the frame-walk dir% (not s.dir); the lock-release
+ * walk restarts dir% from the signal before its first step.
  * License: MIT (c) tomvand
  * ========================================================================== */
 
@@ -148,12 +152,10 @@ function updatesignal(s) {
   dir = s.dir;
   last = null;
   c = getnextcircuit(temp, dir, last);
-  if (c !== null) {
-    if (c.type === TYPE_CIRCUIT) {
-      if (c.dirchange === 1) {
-        dir = oppositedir(dir);
-      }
-    }
+  // RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+  // (zie edgeismirror), voor elk volgend objecttype
+  if (c !== null && edgeismirror(temp, c)) {
+    dir = oppositedir(dir);
   }
   last = temp;
   while (aspect === -1) {
@@ -181,7 +183,11 @@ function updatesignal(s) {
         aspect = SIG_ASPECT_RED;
         break;
       }
-      if ((state === STATE_RESERVED && getcircuitworkingdir(c) !== s.dir)) {
+      // RANDDIRCHANGE: vergelijk met de looprichting (dir, al in het frame
+      // van c na een spiegelrand), niet met de seinrichting - anders RED
+      // over een gespiegelde rand terwijl de rijweg vrij is. Voor panels
+      // zonder spiegelrand is dir===s.dir, dus gelijk.
+      if ((state === STATE_RESERVED && getcircuitworkingdir(c) !== dir)) {
         aspect = SIG_ASPECT_RED;
         break;
       }
@@ -212,12 +218,9 @@ function updatesignal(s) {
     }
     temp = c;
     c = getnextcircuit(temp, dir, last);
-    if (c !== null) {
-      if (c.type === TYPE_CIRCUIT) {
-        if (c.dirchange === 1) {
-          dir = oppositedir(dir);
-        }
-      }
+    // RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+    if (c !== null && edgeismirror(temp, c)) {
+      dir = oppositedir(dir);
     }
     last = temp;
   }
@@ -236,13 +239,14 @@ function updatesignal(s) {
   // en verwijder locks
   c = s.link;
   c2 = c;
+  // RANDDIRCHANGE: dir was de looprichting van de aspectbepaling (mogelijk
+  // al over een spiegelrand gedraaid en ver weg); hier opnieuw starten
+  // vanaf de seinrichting.
+  dir = s.dir;
   c = getnextcircuit(c, dir, null);
-  if (c !== null) {
-    if (c.type === TYPE_CIRCUIT) {
-      if (c.dirchange === 1) {
-        dir = oppositedir(dir);
-      }
-    }
+  // RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+  if (c !== null && edgeismirror(c2, c)) {
+    dir = oppositedir(dir);
   }
   if (c !== null) {
     if ((getcircuitstate(c) === STATE_BLOCKED && s.laststate !== STATE_BLOCKED &&
@@ -274,12 +278,9 @@ function updatesignal(s) {
         }
         temp = c;
         c = getnextcircuit(temp, dir, last);
-        if (c !== null) {
-          if (c.type === TYPE_CIRCUIT) {
-            if (c.dirchange === 1) {
-              dir = oppositedir(dir);
-            }
-          }
+        // RANDDIRCHANGE: draai bij het oversteken van de gespiegelde rand
+        if (c !== null && edgeismirror(temp, c)) {
+          dir = oppositedir(dir);
         }
         last = temp;
       }

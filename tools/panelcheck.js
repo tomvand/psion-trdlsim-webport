@@ -92,6 +92,51 @@ const PREAMBLE = [
   "gFILL(SCREEN_W, SCREEN_H);",
 ].join("\n");
 
+// DIRCHANGE topology check (run in page scope after linkallobjects): every
+// mirrored edge must be covered by DIRCHANGE on the circuit, and every
+// DIRCHANGE circuit must own exactly such an edge. Pure topology via
+// edgeismirror (js/circuit.js); warning 1 is name-based so it also fires
+// when the link pass rejected the edge (no backlink written).
+const DIRCHANGE_WARNINGS = `
+(function () {
+  const seen = new Set();
+  const num = circuitlist.length;
+  for (let i = 0; i < num; i += 1) {
+    const c = circuitlist[i];
+    if (c.type !== TYPE_CIRCUIT) continue;
+    for (let j = DIR_UP; j <= DIR_DN; j += 1) {
+      const name = c.connect_name[j];
+      if (name === "") continue;
+      const c2 = getcircuitbyname(name);
+      if (c2 === null || c2 === c) continue;
+      if (c2.connect_name[j] !== c.name) continue;   // not the same slot
+      if (c.dirchange === 1 || c2.dirchange === 1) continue;
+      const key = c.name < c2.name ? c.name + "|" + c2.name
+                                   : c2.name + "|" + c.name;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      PRINT("Warning: " + c.name + " <-> " + c2.name +
+            " use the same connect slot on both sides but neither has DIRCHANGE");
+    }
+  }
+  for (let i = 0; i < num; i += 1) {
+    const c = circuitlist[i];
+    if (c.type !== TYPE_CIRCUIT || c.dirchange !== 1) continue;
+    let mirror = 0;
+    for (let j = DIR_UP; j <= DIR_DN && !mirror; j += 1) {
+      const n = c.connect[j];
+      if (n !== null && edgeismirror(c, n)) mirror = 1;
+    }
+    for (let k = 0; k < junctionlist.length && !mirror; k += 1) {
+      if (edgeismirror(c, junctionlist[k])) mirror = 1;
+    }
+    if (!mirror) {
+      PRINT("Warning: " + c.name + " has DIRCHANGE but no mirrored edge");
+    }
+  }
+})();
+`;
+
 function die(code, msg) {
   if (msg) console.error("panelcheck: " + msg);
   if (code === 2) console.error("usage: node tools/panelcheck.js <panel.pnl> [--png out.png]");
@@ -214,6 +259,9 @@ async function main() {
     else await globalThis.parsepanel_v01(gameFile);
     globalThis.__pcLine = 0;                   // link diagnostics: no source line
     await globalThis.linkallobjects();
+    // DIRCHANGE topology warnings: PRINT only, so the report sees them with
+    // __pcLine = 0 (no source line).
+    vm.runInThisContext(DIRCHANGE_WARNINGS, { filename: "panelcheck:dirchange" });
   } catch (e) {
     // STOP() from parseerr/read-error: the diagnostics are already captured.
     // OplStop is a global-lexical class (globalThis.OplStop is undefined).

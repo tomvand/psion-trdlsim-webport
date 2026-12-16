@@ -1,3 +1,14 @@
+// ============================================================================
+// TRDLsim - TRDLsim.opp
+// Oorspronkelijk van tomvand (OPL). Deze wijziging geschreven door AI via
+// opencode (agent: opencode/mimo-v2.6-flash-free), 2026-12.
+// Wijziging (DIRCHANGE): in PROC linkallobjects zijn de dode
+// "IF dirchange%=TRUE"-checks (parser slaat 1 op) vervangen door werkende
+// spiegelrand-reparatie (RANDDIRCHANGE, zie edgeismirror in CIRCUIT.OPP).
+// De "IF pair_asym%=TRUE"-check is bewust ongemoeid gelaten (latent bug).
+// Externe projecten: geen.
+// License: MIT (c) tomvand
+// ==========================================================================
 #DEFINE NULL 0
 
 #DEFINE TRUE -1
@@ -319,14 +330,19 @@ PROC linkallobjects:
 					ELSE
 						dir%=jn@->basedir%
 					ENDIF
-					IF c2@->dirchange%=TRUE
-						dir%=oppositedir:(dir%)
-					ENDIF
 					IF c2@->connect_name$(dir%)=jn@->name$
 						c2@->connect@(dir%)=jn@
 					ELSE
-						PRINT "Connection conflict: "+jn@->name$+" <-> "+c2@->name$
-						errors%+=1
+						// RANDDIRCHANGE: de formule faalt - alleen bij een
+						// DIRCHANGE-circuit mag de naam in de tegengestelde
+						// slot staan (gespiegelde rand, zie edgeismirror).
+						dir%=oppositedir:(dir%)
+						IF c2@->dirchange%=1 AND c2@->connect_name$(dir%)=jn@->name$
+							c2@->connect@(dir%)=jn@
+						ELSE
+							PRINT "Connection conflict: "+jn@->name$+" <-> "+c2@->name$
+							errors%+=1
+						ENDIF
 					ENDIF
 					j%+=1
 					CONTINUE
@@ -386,14 +402,19 @@ PROC linkallobjects:
 				IF c2@<>NULL
 					c@->connect@(j%)=c2@
 					dir%=oppositedir:(j%)
-					IF c2@->dirchange%=TRUE
-						dir%=oppositedir:(dir%)
-					ENDIF
 					IF c2@->connect_name$(dir%)=c@->name$
 						c2@->connect@(dir%)=c@
 					ELSE
-						PRINT "Connection conflict: "+c@->name$+" <-> "+c2@->name$
-						errors%+=1
+						// RANDDIRCHANGE: geen tegenoverliggende naam - de
+						// rand is gespiegeld (beide kanten gebruiken het
+						//zelfde slot, zie edgeismirror). Alleen toegestaan
+						// als een van beide circuits DIRCHANGE draagt.
+						IF (c@->dirchange%=1 OR c2@->dirchange%=1) AND c2@->connect_name$(j%)=c@->name$
+							c2@->connect@(j%)=c@
+						ELSE
+							PRINT "Connection conflict: "+c@->name$+" <-> "+c2@->name$
+							errors%+=1
+						ENDIF
 					ENDIF
 				ELSE
 					PRINT c@->connect_name$(j%)+" not found!"
