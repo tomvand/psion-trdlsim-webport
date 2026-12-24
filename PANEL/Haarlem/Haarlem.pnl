@@ -7,3 +7,6 @@ INCLUDE bv-hlm
 
 OFFSET 32,11
 INCLUDE zvt
+
+OFFSET 77,10
+INCLUDE zvt-hlm

@@ -26,9 +26,9 @@
      borderopacity="1.0"
      inkscape:pageopacity="0.0"
      inkscape:pageshadow="2"
-     inkscape:zoom="7.919596"
-     inkscape:cx="212.17994"
-     inkscape:cy="212.65808"
+     inkscape:zoom="5.6"
+     inkscape:cx="458.41523"
+     inkscape:cy="189.29637"
      inkscape:document-units="px"
      inkscape:current-layer="layer1"
      showgrid="true"
@@ -37963,5 +37963,49 @@
          x="86.68351"
          y="256.34903"
          style="fill:#0000ff;fill-opacity:1;stroke-width:0.26458332">ZN</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-style:normal;font-weight:normal;font-size:1.76388896px;line-height:1.25;font-family:sans-serif;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.26458332"
+       x="119.7152"
+       y="256.54041"
+       id="text2800-2-6"><tspan
+         sodipodi:role="line"
+         id="tspan2798-5-6"
+         x="119.7152"
+         y="256.54041"
+         style="fill:#ff0000;fill-opacity:1;stroke-width:0.26458332">704</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-style:normal;font-weight:normal;font-size:1.76388896px;line-height:1.25;font-family:sans-serif;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.26458332"
+       x="119.75935"
+       y="264.73981"
+       id="text2800-2-10"><tspan
+         sodipodi:role="line"
+         id="tspan2798-5-5"
+         x="119.75935"
+         y="264.73981"
+         style="fill:#ff0000;fill-opacity:1;stroke-width:0.26458332">702</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-style:normal;font-weight:normal;font-size:1.76388896px;line-height:1.25;font-family:sans-serif;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.26458332"
+       x="134.36482"
+       y="255.05852"
+       id="text2800-2-14"><tspan
+         sodipodi:role="line"
+         id="tspan2798-5-7"
+         x="134.36482"
+         y="255.05852"
+         style="fill:#ff0000;fill-opacity:1;stroke-width:0.26458332">160</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-style:normal;font-weight:normal;font-size:1.76388896px;line-height:1.25;font-family:sans-serif;letter-spacing:0px;word-spacing:0px;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.26458332"
+       x="132.24815"
+       y="265.64185"
+       id="text2800-2-3"><tspan
+         sodipodi:role="line"
+         id="tspan2798-5-8"
+         x="132.24815"
+         y="265.64185"
+         style="fill:#ff0000;fill-opacity:1;stroke-width:0.26458332">162</tspan></text>
   </g>
 </svg>
