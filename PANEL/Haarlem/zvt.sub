@@ -1,0 +1,437 @@
+TEXT -2,0,Zandvoort,R,N
+
+;-- 2a ----------------------------------------------------
+
+CIRCUIT 2a
+  UP 259.V
+  LEN 240
+  LIM 40
+  PLATFORM Zvt,2a
+  HE 3,15,-2
+  TEXT 9,-3,2a,L,I
+  SYMBOL 0,-3,6
+  SYMBOL 1,-3,6
+  SYMBOL 2,-3,6
+  SYMBOL 3,-3,6
+  SYMBOL 4,-3,6
+  SYMBOL 5,-3,6
+  SYMBOL 6,-3,6
+  SYMBOL 7,-3,6
+  SYMBOL 8,-3,6
+  SYMBOL 11,-3,6
+  SYMBOL 12,-3,6
+  SYMBOL 0,-2,6
+  SYMBOL 0,-1,6
+  SYMBOL 1,-1,6
+  SYMBOL 2,-1,6
+  SYMBOL 3,-1,6
+  SYMBOL 4,-1,6
+  SYMBOL 5,-1,6
+  SYMBOL 6,-1,6
+  SYMBOL 7,-1,6
+  SYMBOL 8,-1,6
+  SYMBOL 9,-1,6
+  SYMBOL 10,-1,6
+  SYMBOL 11,-1,6
+  SYMBOL 12,-1,6
+  SYMBOL 0,0,6
+  SYMBOL 1,0,6
+  SYMBOL 2,0,6
+  SYMBOL 3,0,6
+  SYMBOL 4,0,6
+  SYMBOL 5,0,6
+  SYMBOL 6,0,6
+  SYMBOL 7,0,6
+  SYMBOL 8,0,6
+  SYMBOL 9,0,6
+  SYMBOL 10,0,6
+  SYMBOL 11,0,6
+  SYMBOL 12,0,6
+SIGNAL 2A_SJ
+  DIR DN
+  BUFFER
+  SYMBOL 2,-2,21
+  BERTH 3,-2,L
+  BERTHNAME 2A,SJ
+  ROUTE 2A
+SIGNAL 268
+  DIR UP
+  TYPE MAN
+  POS 15,-1
+  SPRITE 1
+  SYMBOL 14,-1,18
+  BERTH 15,-2,R
+  BERTHNAME 2A,268
+  ROUTE 2A
+
+;-- 1a ----------------------------------------------------
+
+CIRCUIT 1a
+  UP 257B.V
+  LEN 290
+  LIM 40
+  PLATFORM Zvt,1a
+  HE 3,15,2
+  TEXT 9,1,1a,L,I
+  SYMBOL 0,1,6
+  SYMBOL 1,1,6
+  SYMBOL 2,1,6
+  SYMBOL 3,1,6
+  SYMBOL 4,1,6
+  SYMBOL 5,1,6
+  SYMBOL 6,1,6
+  SYMBOL 7,1,6
+  SYMBOL 8,1,6
+  SYMBOL 11,1,6
+  SYMBOL 12,1,6
+  SYMBOL 0,2,6
+  SYMBOL 0,3,6
+  SYMBOL 1,3,6
+  SYMBOL 2,3,6
+  SYMBOL 3,3,6
+  SYMBOL 4,3,6
+  SYMBOL 5,3,6
+  SYMBOL 6,3,6
+  SYMBOL 7,3,6
+  SYMBOL 8,3,6
+  SYMBOL 9,3,6
+  SYMBOL 10,3,6
+  SYMBOL 11,3,6
+  SYMBOL 12,3,6
+SIGNAL 1A_SJ
+  DIR DN
+  BUFFER
+  SYMBOL 2,2,21
+  BERTH 3,2,L
+  BERTHNAME 1A,SJ
+  ROUTE 1A
+SIGNAL 266
+  DIR UP
+  TYPE MAN
+  POS 15,3
+  SPRITE 1
+  SYMBOL 14,3,14
+  SYMBOL 13,3,18
+  BERTH 15,2,R
+  BERTHNAME 1A,266
+  ROUTE 1A
+
+;-- 257A --------------------------------------------------
+
+JUNCTION 257A
+  BASE 257A.V
+  NOR 257A.R
+  ALT 257A.L
+  BASEDIR UP
+  LEN 34
+  LIM 40
+  PAIR 257B
+  POS 20,0
+  SPRITE 3
+
+CIRCUIT 257A.V
+  DN 257A
+  UP 3
+  LEN 10
+  LIM 40
+  HE 21,21,0
+
+CIRCUIT 257A.L
+  DN 257B
+  UP 257A
+  LEN 1
+  LIM 40
+  E 19,1,5
+  E 20,1,0
+
+CIRCUIT 257A.R
+  DN 259
+  UP 257A
+  LEN 47
+  LIM 40
+  E 17,-1,1
+  E 18,-1,4
+  E 18,0,1
+  E 19,0,3
+
+;-- 257B --------------------------------------------------
+
+JUNCTION 257B
+  BASE 257B.V
+  NOR 257B.R
+  ALT 257A.L
+  BASEDIR DN
+  LEN 37
+  LIM 40
+  PAIR 257A
+  POS 19,2
+  SPRITE 0
+
+CIRCUIT 257B.V
+  DN 1a
+  UP 257B
+  LEN 15
+  LIM 40
+  HE 16,18,2
+
+CIRCUIT 257B.R
+  DN 257B
+  UP 1b
+  LEN 30
+  LIM 40
+  HE 20,21,2
+
+;-- 259 ---------------------------------------------------
+
+JUNCTION 259
+  BASE 259.V
+  NOR 259.L
+  ALT 257A.R
+  BASEDIR DN
+  LEN 37
+  LIM 40
+  POS 17,-2
+  SPRITE 3
+
+CIRCUIT 259.V
+  DN 2a
+  UP 259
+  LEN 20
+  LIM 40
+  HE 16,16,-2
+
+CIRCUIT 259.L
+  DN 259
+  UP 2b
+  LEN 30
+  LIM 40
+  HE 18,21,-2
+
+;-- 2b ----------------------------------------------------
+
+CIRCUIT 2b
+  DN 259.L
+  UP 255.R
+  LEN 240
+  LIM 40
+  HE 22,35,-2
+  TEXT 29,-3,2b,L,N
+SIGNAL 264
+  DIR DN
+  TYPE MAN
+  POS 22,-3
+  SPRITE 0
+  SYMBOL 23,-3,13
+  SYMBOL 24,-3,15
+  BERTH 22,-2,L
+  BERTHNAME 2B,264
+  ROUTE 2B
+  ROUTE_THROUGH
+SIGNAL 258
+  DIR UP
+  TYPE MAN
+  POS 35,-1
+  SPRITE 1
+  SYMBOL 34,-1,14
+  SYMBOL 33,-1,18
+  BERTH 35,-2,R
+  BERTHNAME 2B,258
+  ROUTE 2B
+  ROUTE_THROUGH
+
+;-- 3 -----------------------------------------------------
+
+CIRCUIT 3
+  DN 257A.V
+  UP 255.L
+  LEN 185
+  LIM 40
+  HE 22,35,0
+  TEXT 29,-1,3,L,N
+SIGNAL 262
+  DIR DN
+  TYPE MAN
+  POS 22,-1
+  SPRITE 0
+  SYMBOL 23,-1,15
+  BERTH 22,0,L
+  BERTHNAME 3,262
+  ROUTE 3
+  ROUTE_THROUGH
+SIGNAL 256
+  DIR UP
+  TYPE MAN
+  POS 35,1
+  SPRITE 1
+  SYMBOL 34,1,18
+  BERTH 35,0,R
+  BERTHNAME 3,256
+  ROUTE 3
+  ROUTE_THROUGH
+
+;-- 1b ----------------------------------------------------
+
+CIRCUIT 1b
+  DN 257B.R
+  UP 253B.V
+  LEN 160
+  LIM 40
+  HE 22,35,2
+  TEXT 29,1,1b,L,N
+SIGNAL 260
+  DIR DN
+  TYPE MAN
+  POS 22,1
+  SPRITE 0
+  SYMBOL 23,1,13
+  SYMBOL 24,1,15
+  BERTH 22,2,L
+  BERTHNAME 1B,260
+  ROUTE 1B
+  ROUTE_THROUGH
+SIGNAL 254
+  DIR UP
+  TYPE MAN
+  POS 35,3
+  SPRITE 1
+  SYMBOL 34,3,14
+  SYMBOL 33,3,18
+  BERTH 35,2,R
+  BERTHNAME 1B,254
+  ROUTE 1B
+  ROUTE_THROUGH
+
+;-- 251A --------------------------------------------------
+
+JUNCTION 251A
+  BASE 251A.V
+  NOR 251A.L
+  ALT 251A.R
+  BASEDIR UP
+  LEN 58
+  LIM 40
+  POS 43,2
+  SPRITE 0
+
+CIRCUIT 251A.V
+  DN 251A
+  UP ZA.1
+  LEN 60
+  LIM 40
+  HE 44,44,2
+
+CIRCUIT 251A.L
+  DN 253B
+  UP 251A
+  LEN 126
+  LIM 40
+  HE 40,42,2
+
+CIRCUIT 251A.R
+  DN 251B
+  UP 251A
+  LEN 1
+  LIM 40
+  E 42,1,1
+  E 43,1,4
+
+;-- 251B --------------------------------------------------
+
+JUNCTION 251B
+  BASE 251B.V
+  NOR 251B.L
+  ALT 251A.R
+  BASEDIR DN
+  LEN 53
+  LIM 40
+  POS 42,0
+  SPRITE 3
+
+CIRCUIT 251B.V
+  DN 253A
+  UP 251B
+  LEN 33
+  LIM 40
+  HE 41,41,0
+
+CIRCUIT 251B.L
+  DN 251B
+  UP ZN.1
+  LEN 120
+  LIM 40
+  HE 43,44,0
+
+;-- 253A --------------------------------------------------
+
+JUNCTION 253A
+  BASE 251B.V
+  NOR 253A.R
+  ALT 253A.L
+  BASEDIR UP
+  LEN 36
+  LIM 40
+  POS 40,0
+  SPRITE 3
+
+CIRCUIT 253A.L
+  DN 253B
+  UP 253A
+  LEN 16
+  LIM 40
+  E 39,1,5
+  E 40,1,0
+
+CIRCUIT 253A.R
+  DN 255
+  UP 253A
+  LEN 1
+  LIM 40
+  HE 39,39,0
+
+;-- 253B --------------------------------------------------
+
+JUNCTION 253B
+  BASE 253B.V
+  NOR 251A.L
+  ALT 253A.L
+  BASEDIR DN
+  LEN 36
+  LIM 40
+  POS 39,2
+  SPRITE 0
+
+CIRCUIT 253B.V
+  DN 1b
+  UP 253B
+  LEN 30
+  LIM 40
+  HE 36,38,2
+
+;-- 255  --------------------------------------------------
+
+JUNCTION 255
+  BASE 253A.R
+  NOR 255.R
+  ALT 255.L
+  BASEDIR UP
+  LEN 34
+  LIM 40
+  POS 38,0
+  SPRITE 0
+
+CIRCUIT 255.L
+  DN 3
+  UP 255
+  LEN 20
+  LIM 40
+  HE 36,37,0
+
+CIRCUIT 255.R
+  DN 2b
+  UP 255
+  LEN 40
+  LIM 40
+  E 36,-2,3
+  E 37,-2,4
+  E 37,-1,1
+  E 38,-1,4
