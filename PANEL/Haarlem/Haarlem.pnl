@@ -10,3 +10,6 @@ INCLUDE zvt
 
 OFFSET 77,10
 INCLUDE zvt-hlm
+
+OFFSET 1,16
+INCLUDE lis-hlm
